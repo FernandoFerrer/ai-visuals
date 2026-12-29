@@ -224,10 +224,8 @@ body {
 .concept-card--hive .concept-card__action,
 .concept-card--hive .eyebrow { color: #c8a96b; }
 .concept-card--synthwave:hover { border-color: #ff78ba; }
-.concept-card__art--synthwave { background: linear-gradient(#090c2c 0%, #22104d 53%, #111033 54%, #070a1d 100%); }
-.synth-preview__sun { position: absolute; width: 126px; aspect-ratio: 1; left: 56%; top: 33px; border-radius: 50%; background: repeating-linear-gradient(to bottom, #ffbd78 0 7px, #d35492 8px 10px); box-shadow: 0 0 50px #ff67966b; }
-.synth-preview__mountains { position: absolute; inset: 77px 0 85px; background: #25205a; clip-path: polygon(0 84%, 13% 28%, 23% 68%, 40% 14%, 57% 74%, 72% 24%, 87% 72%, 100% 35%, 100% 100%, 0 100%); opacity: .9; }
-.synth-preview__grid { position: absolute; inset: 128px -10% 0; background-image: linear-gradient(#e95bb853 1px, transparent 1px), linear-gradient(90deg, #64dcff5c 1px, transparent 1px); background-size: 100% 25px, 42px 100%; transform: perspective(190px) rotateX(58deg) scale(1.6); transform-origin: top; }
+.concept-card__art--synthwave { background: #210f36 url("synthwave/city.webp") center / cover no-repeat; }
+.concept-card--synthwave .concept-card__label { padding: 5px 8px; background: #160c20de; color: #ffe2cc; }
 .concept-card--synthwave .concept-card__action, .concept-card--synthwave .eyebrow { color: #ff8ec8; }
 .concept-card--aura:hover { border-color: #7fcfc2; }
 .concept-card__art--aura { background: #05070a; }
@@ -319,13 +317,6 @@ body {
 .hive-nerd__footer { padding-top: 7px; border-top: 1px solid #c8a96b40; color: #817d72; font-size: 8px; }
 .hive-nerd__footer span:last-child { color: #b7b2a4; }
 @keyframes hive-live { 50% { opacity: .28; } }
-.synthwave-page { background: #07091d; }
-.synthwave-page .brand span, .synthwave-page .eyebrow, .synthwave-page output, .synthwave-page .device-status.active { color: #ff8ec8; }
-.synthwave-page .device-status.active { border-color: #ff8ec8; }
-.synthwave-page button { background: #ff8ec8; color: #231132; }
-.synthwave-page input[type="range"] { accent-color: #ff8ec8; }
-.synthwave-stage { background: #07091d; }
-.synthwave-stage video { opacity: 0; }
 .aura-page { background: #05070a; }
 .aura-shell { max-width: 1540px; }
 .aura-header { margin-bottom: 18px; }
@@ -372,9 +363,6 @@ body {
 .aura-page button:disabled { cursor: not-allowed; opacity: .45; }
 .aura-action { margin-top: auto; }
 .aura-credit { margin: 2px 0 0; color: #646872; font-size: 10px; line-height: 1.45; }
-#synthwaveCanvas { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; pointer-events: none; }
-.synthwave-stage .empty-state { z-index: 3; }
-.synthwave-stage .fullscreen { z-index: 4; }
 #hiveCanvas {
   position: absolute;
   inset: 0;

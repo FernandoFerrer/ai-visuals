@@ -4,8 +4,6 @@ import base64
 import os
 from functools import lru_cache
 
-import cv2
-import numpy as np
 from flask import Flask, jsonify, render_template, request
 
 
@@ -65,6 +63,9 @@ def get_model():
 
 def semantic_polygons(instance_polygons: list[dict], frame_shape: tuple[int, ...], class_names: dict[int, str]) -> list[dict]:
     """Merge instance masks into one or more regions per detected class."""
+    import cv2
+    import numpy as np
+
     height, width = frame_shape[:2]
     class_masks: dict[int, np.ndarray] = {}
 
@@ -150,6 +151,9 @@ def segment():
         return jsonify(error="max_segments must be a number between 1 and 50."), 400
 
     try:
+        import cv2
+        import numpy as np
+
         encoded = base64.b64decode(image_data.split(",", 1)[1])
         frame = cv2.imdecode(np.frombuffer(encoded, np.uint8), cv2.IMREAD_COLOR)
         if frame is None:

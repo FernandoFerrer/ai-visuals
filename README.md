@@ -1,27 +1,96 @@
+﻿<div align="center">
+
 # AI Visuals
 
-Minimal web interface for live YOLO instance segmentation.
+### Experiments for the living screen.
 
-## Run locally
+Turn a camera feed into a canvas, let movement ripple through a living field, or take a music-driven ride down a neon highway.
 
-1. Install Python 3.10 or newer.
-2. Create and activate a virtual environment.
-3. Install dependencies: `pip install -r requirements.txt`
-4. Start the app: `python app.py`
-5. Open `http://127.0.0.1:5000` and allow camera access.
+**Four interactive experiences · Live AI segmentation · Music-reactive animation**
 
-The first inference downloads the default `yolo11n-seg.pt` model. Set `YOLO_MODEL` to use a different Ultralytics segmentation checkpoint.
+[Explore the visuals](#the-visuals) · [Get started](#get-started) · [Configure](#configuration)
 
-## GPU acceleration
+</div>
 
-The app requires the first CUDA GPU by default (`cuda:0`) and uses FP16 inference for faster segmentation. It fails clearly instead of silently falling back to CPU when CUDA is unavailable. To choose a device explicitly, set `YOLO_DEVICE` (for example, `cuda:0`, `cuda:1`, or `cpu`); use `cpu` only when CPU inference is intentional. The interface displays the active GPU and CUDA version before the camera starts.
+![Aura Flow concept artwork](static/aura-flow-concept.png)
 
-PyTorch must be installed with CUDA support for GPU acceleration. This project uses Python 3.12 so it can use the CUDA 12.1 PyTorch wheel supported by older NVIDIA drivers. Follow the [PyTorch installation selector](https://pytorch.org/get-started/locally/) to install the wheel that matches your NVIDIA driver and CUDA runtime, then restart the app.
+AI Visuals is a collection of real-time visual experiments built for play, performance, and discovery. It combines browser-based graphics with Ultralytics YOLO segmentation, transforming everyday movement and sound into colorful, responsive scenes. Pick an experience, make it your own with live controls, and take it fullscreen.
 
-The browser downsizes camera frames to a 640px maximum dimension before JPEG upload; Flask returns mask polygons, which the browser scales back to the display and renders in the chosen palette. This avoids spending CPU and bandwidth on camera pixels YOLO would discard during preprocessing.
+## The visuals
 
-For a faster long-running installation, the default inference size is 512 pixels (instead of Ultralytics' 640px default). On the bundled `yolo11n-seg` model this is a useful speed/quality balance. Set `YOLO_IMGSZ=640` to prioritize mask detail, or another multiple of 32 between 320 and 1280. The app now runs without Flask's debugger/reloader unless `FLASK_DEBUG=1` is explicitly set; restart it after updating.
+### ◉ Retro-futuristic Deep Learning Segmentation
 
-On Windows, `run_app.bat` defaults to 384 for faster live segmentation and respects an existing `YOLO_IMGSZ`. Set it to 512 before launching if you prefer finer mask detail.
+See the world through a new lens. Live camera images become fields of colorful AI-detected shapes, with **instance** and **semantic** segmentation modes. Choose a palette and the number of colors, tune the flash intensity and speed, add class labels or a logo, and explore live model telemetry in Nerd Mode.
 
-Use the **Segments to display** control to limit the number of returned mask regions (1–20). This lets you show more than the previous one or two detected regions when they are present in the frame.
+[Open segmentation](http://127.0.0.1:5000/retro-futuristic-deep-learning-segmentation) · Camera + YOLO
+
+### ⬡ The Hive
+
+Step into a living hexagonal field. Objects detected by the camera disturb the cells around them, creating an evolving landscape of motion and color. Shape the experience with controls for density, interaction, animation, gradient flow, and camera visibility.
+
+[Open The Hive](http://127.0.0.1:5000/the-hive) · Camera + YOLO
+
+### ▰ Synthwave Arcade
+
+Take a sunset drive between slowly shifting wireframe mountains. The inner slopes form terraces of translucent columns, each rising to a different part of the spectrum. Bass sends pulses down the open highway, while mids and treble light up the skyline and sky. Adjust sensitivity, cruise speed, VHS texture, and glitch effects, or enjoy the ambient preview without a microphone.
+
+[Open Synthwave Arcade](http://127.0.0.1:5000/synthwave-arcade) · Microphone optional
+
+### ≋ Aura Flow
+
+Make your presence felt in a fluid field of soft color and shifting wakes. Camera segmentation interacts with the visual while you tune the aura palette, intensity, mask opacity, fluid interaction, and persistence.
+
+[Open Aura Flow](http://127.0.0.1:5000/aura-flow) · Camera + YOLO
+
+## Get started
+
+**You will need:**
+
+- Python 3.12 and [uv](https://docs.astral.sh/uv/getting-started/installation/).
+- A modern browser and a camera for the camera-based visuals; a microphone is optional for Synthwave Arcade.
+- An NVIDIA GPU accessible to CUDA for the default camera configuration. CPU inference can be selected explicitly, though it may be slower.
+
+From the project directory, start the app:
+
+```bash
+uv run python app.py
+```
+
+On Windows, you can instead double-click **`run_app.bat`**. The first run installs the project dependencies; the segmentation model is loaded when the first camera frame is processed and downloaded if it is not already available.
+
+Open **[http://127.0.0.1:5000](http://127.0.0.1:5000)**, choose a visual, and allow camera or microphone access when prompted. Browser media access requires localhost or HTTPS. Use the fullscreen control in each experience to let the visual fill the screen.
+
+Synthwave Arcade can also run on its own with only Flask installed:
+
+```bash
+uv run --no-project --with flask python app.py
+```
+
+## Configuration
+
+Set these environment variables before starting the app:
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `YOLO_MODEL` | `yolo11n-seg.pt` | Selects an Ultralytics segmentation checkpoint. |
+| `YOLO_DEVICE` | `cuda:0` | Selects the inference device, such as `cuda:1` or `cpu`. `auto` also requires CUDA. |
+| `YOLO_IMGSZ` | `512` | Sets the inference size. Values are rounded down to a multiple of 32 and limited to 320–1280. Larger sizes can improve detail at the cost of speed. |
+| `FLASK_DEBUG` | off | Set to `1`, `true`, or `yes` to enable Flask debug mode and its reloader. |
+
+The Windows launcher defaults `YOLO_IMGSZ` to **384** for faster live segmentation, while respecting a value you have already set. For example, to run on CPU with a 512-pixel inference size in PowerShell:
+
+```powershell
+$env:YOLO_DEVICE = "cpu"
+$env:YOLO_IMGSZ = "512"
+uv run python app.py
+```
+
+Camera visuals require CUDA by default and report an error if it is unavailable; they do not silently fall back to CPU. The interface shows the selected GPU and CUDA version before the camera starts. The project configures CUDA 12.1 PyTorch wheels; if your setup cannot access the GPU, check your NVIDIA driver and consult the [PyTorch installation guide](https://pytorch.org/get-started/locally/).
+
+## How it works
+
+The Flask app serves the gallery and handles segmentation requests. For camera visuals, the browser reduces frames to a maximum dimension of 640 pixels and sends them to the local Flask server. YOLO returns mask polygons, which the browser scales and draws into the visual. GPU inference uses FP16; CPU inference uses full precision. Synthwave Arcade analyzes microphone audio locally in the browser using the Web Audio API.
+
+---
+
+<div align="center"><strong>Make the screen come alive.</strong></div>
