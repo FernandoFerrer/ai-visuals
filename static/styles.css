@@ -344,7 +344,9 @@ body {
   pointer-events: none;
 }
 #fluidCanvas { z-index: 0; }
-#auraCanvas { z-index: 1; mix-blend-mode: screen; }
+#auraCanvas { z-index: 1; }
+.aura-stage.is-mirrored canvas:is(#fluidCanvas, #auraCanvas) { transform: scaleX(-1); }
+.aura-stage:fullscreen { min-height: 0; aspect-ratio: auto; }
 .aura-stage video,
 .aura-stage #capture {
   position: absolute;
@@ -354,7 +356,7 @@ body {
   pointer-events: none;
 }
 .aura-stage .empty-state { z-index: 2; }
-.aura-stage .fullscreen { z-index: 3; border-color: #ffffff29; background: #07090db8; }
+.aura-stage .fullscreen { z-index: 3; padding: 0; border-color: #ffffff29; background: #07090db8; color: #e4e0eb; font-size: 20px; }
 .aura-empty { color: #8d969e; }
 .aura-empty strong { font-family: Georgia, 'Times New Roman', serif; font-size: 42px; font-weight: 400; letter-spacing: -.04em; color: #e4e0eb; }
 .aura-controls { display: flex; flex-direction: column; padding: 32px 28px 20px; background: linear-gradient(180deg, #0d1015, #090b0f); border-color: #242932; }
@@ -365,7 +367,7 @@ body {
 .aura-page .control-group label { display: flex; justify-content: space-between; align-items: center; color: #a6a5ad; font-size: 10px; }
 .aura-page .control-group output { color: #d9d4dd; font-size: 11px; letter-spacing: 0; }
 .aura-page select { border-color: #30343d; background: #11151b; color: #d7d7db; font-size: 13px; }
-.aura-page input[type="range"] { accent-color: #a7a1c6; }
+.aura-page input:is([type="range"], [type="checkbox"]) { accent-color: #a7a1c6; }
 .aura-page button { background: #d7d2df; color: #111216; font-size: 13px; font-weight: 650; letter-spacing: .01em; }
 .aura-page button:disabled { cursor: not-allowed; opacity: .45; }
 .aura-action { margin-top: auto; }

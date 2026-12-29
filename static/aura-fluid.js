@@ -28,11 +28,10 @@ SOFTWARE.
 // The public surface is exposed at the end of this file as window.AuraFluid.
 (() => {
 const canvas = document.getElementById('fluidCanvas');
-resizeCanvas();
 
 let config = {
     SIM_RESOLUTION: 128,
-    DYE_RESOLUTION: 768,
+    DYE_RESOLUTION: 512,
     CAPTURE_RESOLUTION: 512,
     DENSITY_DISSIPATION: 0.992,
     VELOCITY_DISSIPATION: 0.24,
@@ -75,25 +74,28 @@ let pointers = [];
 let splatStack = [];
 pointers.push(new pointerPrototype());
 
-const { gl, ext } = getWebGLContext(canvas);
+const context = getWebGLContext(canvas);
+if (!context) return;
+const { gl, ext } = context;
 
 if (isMobile()) {
-    config.DYE_RESOLUTION = 512;
+    config.DYE_RESOLUTION = 384;
 }
 if (!ext.supportLinearFiltering) {
-    config.DYE_RESOLUTION = 512;
+    config.DYE_RESOLUTION = 384;
     config.SHADING = false;
     config.BLOOM = false;
     config.SUNRAYS = false;
 }
 
 function getWebGLContext (canvas) {
-    const params = { alpha: true, depth: false, stencil: false, antialias: false, preserveDrawingBuffer: false };
+    const params = { alpha: true, depth: false, stencil: false, antialias: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' };
 
     let gl = canvas.getContext('webgl2', params);
     const isWebGL2 = !!gl;
     if (!isWebGL2)
         gl = canvas.getContext('webgl', params) || canvas.getContext('experimental-webgl', params);
+    if (!gl) return null;
 
     let halfFloat;
     let supportLinearFiltering;
@@ -102,6 +104,7 @@ function getWebGLContext (canvas) {
         supportLinearFiltering = gl.getExtension('OES_texture_float_linear');
     } else {
         halfFloat = gl.getExtension('OES_texture_half_float');
+        if (!halfFloat) return null;
         supportLinearFiltering = gl.getExtension('OES_texture_half_float_linear');
     }
 
@@ -125,6 +128,7 @@ function getWebGLContext (canvas) {
         formatR = getSupportedFormat(gl, gl.RGBA, gl.RGBA, halfFloatTexType);
     }
 
+    if (!formatRGBA || !formatRG || !formatR) return null;
     return {
         gl,
         ext: {
@@ -171,7 +175,9 @@ function supportRenderTextureFormat (gl, internalFormat, format, type) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
 
-    let status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    gl.deleteFramebuffer(fbo);
+    gl.deleteTexture(texture);
     return status == gl.FRAMEBUFFER_COMPLETE;
 }
 
@@ -852,7 +858,7 @@ let bloomFramebuffers = [];
 let sunrays;
 let sunraysTemp;
 
-let ditheringTexture = createTextureAsync('LDR_LLL1_0.png');
+let ditheringTexture;
 
 const blurProgram            = new Program(blurVertexShader, blurShader);
 const copyProgram            = new Program(baseVertexShader, copyShader);
@@ -896,12 +902,20 @@ function initFramebuffers () {
     else
         velocity = resizeDoubleFBO(velocity, simRes.width, simRes.height, rg.internalFormat, rg.format, texType, filtering);
 
-    divergence = createFBO      (simRes.width, simRes.height, r.internalFormat, r.format, texType, gl.NEAREST);
-    curl       = createFBO      (simRes.width, simRes.height, r.internalFormat, r.format, texType, gl.NEAREST);
-    pressure   = createDoubleFBO(simRes.width, simRes.height, r.internalFormat, r.format, texType, gl.NEAREST);
+    if (!pressure || pressure.width !== simRes.width || pressure.height !== simRes.height) {
+        if (pressure) {
+            deleteFBO(divergence);
+            deleteFBO(curl);
+            deleteFBO(pressure.read);
+            deleteFBO(pressure.write);
+        }
+        divergence = createFBO      (simRes.width, simRes.height, r.internalFormat, r.format, texType, gl.NEAREST);
+        curl       = createFBO      (simRes.width, simRes.height, r.internalFormat, r.format, texType, gl.NEAREST);
+        pressure   = createDoubleFBO(simRes.width, simRes.height, r.internalFormat, r.format, texType, gl.NEAREST);
+    }
 
-    initBloomFramebuffers();
-    initSunraysFramebuffers();
+    if (config.BLOOM) initBloomFramebuffers();
+    if (config.SUNRAYS) initSunraysFramebuffers();
 }
 
 function initBloomFramebuffers () {
@@ -1000,11 +1014,17 @@ function createDoubleFBO (w, h, internalFormat, format, type, param) {
     }
 }
 
+function deleteFBO (target) {
+    gl.deleteFramebuffer(target.fbo);
+    gl.deleteTexture(target.texture);
+}
+
 function resizeFBO (target, w, h, internalFormat, format, type, param) {
     let newFBO = createFBO(w, h, internalFormat, format, type, param);
     copyProgram.bind();
     gl.uniform1i(copyProgram.uniforms.uTexture, target.attach(0));
     blit(newFBO);
+    deleteFBO(target);
     return newFBO;
 }
 
@@ -1012,6 +1032,7 @@ function resizeDoubleFBO (target, w, h, internalFormat, format, type, param) {
     if (target.width == w && target.height == h)
         return target;
     target.read = resizeFBO(target.read, w, h, internalFormat, format, type, param);
+    deleteFBO(target.write);
     target.write = createFBO(w, h, internalFormat, format, type, param);
     target.width = w;
     target.height = h;
@@ -1061,41 +1082,26 @@ function updateKeywords () {
 }
 
 updateKeywords();
-initFramebuffers();
 
-let lastUpdateTime = Date.now();
+let lastUpdateTime;
 let colorUpdateTimer = 0.0;
-update();
 
-function update () {
-    const dt = calcDeltaTime();
-    if (resizeCanvas())
-        initFramebuffers();
+function update (now) {
+    if (!velocity || gl.isContextLost()) return;
+    const dt = Math.min((now - (lastUpdateTime ?? now)) / 1000, 0.016666);
+    lastUpdateTime = now;
     updateColors(dt);
     applyInputs();
     if (!config.PAUSED)
         step(dt);
     render(null);
-    requestAnimationFrame(update);
 }
 
-function calcDeltaTime () {
-    let now = Date.now();
-    let dt = (now - lastUpdateTime) / 1000;
-    dt = Math.min(dt, 0.016666);
-    lastUpdateTime = now;
-    return dt;
-}
-
-function resizeCanvas () {
-    let width = scaleByPixelRatio(canvas.clientWidth);
-    let height = scaleByPixelRatio(canvas.clientHeight);
-    if (canvas.width != width || canvas.height != height) {
-        canvas.width = width;
-        canvas.height = height;
-        return true;
-    }
-    return false;
+function resizeCanvas (width, height) {
+    if (velocity && canvas.width === width && canvas.height === height) return;
+    canvas.width = width;
+    canvas.height = height;
+    initFramebuffers();
 }
 
 function updateColors (dt) {
@@ -1231,6 +1237,7 @@ function drawDisplay (target) {
         gl.uniform2f(displayMaterial.uniforms.texelSize, 1.0 / width, 1.0 / height);
     gl.uniform1i(displayMaterial.uniforms.uTexture, dye.read.attach(0));
     if (config.BLOOM) {
+        ditheringTexture ??= createTextureAsync('LDR_LLL1_0.png');
         gl.uniform1i(displayMaterial.uniforms.uBloom, bloom.attach(1));
         gl.uniform1i(displayMaterial.uniforms.uDithering, ditheringTexture.attach(2));
         let scale = getTextureScale(ditheringTexture, width, height);
@@ -1349,6 +1356,7 @@ function splat (x, y, dx, dy, color) {
 }
 
 function auraSplat (x, y, dx, dy, color, radius) {
+    if (!velocity || gl.isContextLost()) return;
     const previousRadius = config.SPLAT_RADIUS;
     config.SPLAT_RADIUS = Math.max(0.03, Math.min(radius || previousRadius, 0.42));
     splat(x, y, dx, dy, color);
@@ -1449,17 +1457,11 @@ function wrap (value, min, max) {
 }
 
 function getResolution (resolution) {
-    let aspectRatio = gl.drawingBufferWidth / gl.drawingBufferHeight;
-    if (aspectRatio < 1)
-        aspectRatio = 1.0 / aspectRatio;
-
-    let min = Math.round(resolution);
-    let max = Math.round(resolution * aspectRatio);
-
-    if (gl.drawingBufferWidth > gl.drawingBufferHeight)
-        return { width: max, height: min };
-    else
-        return { width: min, height: max };
+    const width = gl.drawingBufferWidth;
+    const height = gl.drawingBufferHeight;
+    // Keep the solver's textures bounded even on very wide or tall displays.
+    const scale = Math.min(resolution / Math.min(width, height), resolution * 2 / Math.max(width, height), 1);
+    return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
 function getTextureScale (texture, width, height) {
@@ -1467,11 +1469,6 @@ function getTextureScale (texture, width, height) {
         x: width / texture.width,
         y: height / texture.height
     };
-}
-
-function scaleByPixelRatio (input) {
-    let pixelRatio = window.devicePixelRatio || 1;
-    return Math.floor(input * pixelRatio);
 }
 
 function hashCode (s) {
@@ -1486,8 +1483,8 @@ function hashCode (s) {
 
 window.AuraFluid = {
     splat: auraSplat,
-    resize: () => { if (resizeCanvas()) initFramebuffers(); },
-    reset: initFramebuffers,
+    resize: resizeCanvas,
+    update,
     configure: (values) => Object.assign(config, values),
 };
 })();

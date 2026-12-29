@@ -22,4 +22,6 @@ The browser downsizes camera frames to a 640px maximum dimension before JPEG upl
 
 For a faster long-running installation, the default inference size is 512 pixels (instead of Ultralytics' 640px default). On the bundled `yolo11n-seg` model this is a useful speed/quality balance. Set `YOLO_IMGSZ=640` to prioritize mask detail, or another multiple of 32 between 320 and 1280. The app now runs without Flask's debugger/reloader unless `FLASK_DEBUG=1` is explicitly set; restart it after updating.
 
+On Windows, `run_app.bat` defaults to 384 for faster live segmentation and respects an existing `YOLO_IMGSZ`. Set it to 512 before launching if you prefer finer mask detail.
+
 Use the **Segments to display** control to limit the number of returned mask regions (1–20). This lets you show more than the previous one or two detected regions when they are present in the frame.
