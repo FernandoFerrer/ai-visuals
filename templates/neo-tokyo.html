@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0a0e13" />
+    <link
+      rel="icon"
+      href="{{ url_for('static', filename='favicon.ico', v=1) }}"
+      sizes="any"
+    />
+    <link
+      rel="apple-touch-icon"
+      href="{{ url_for('static', filename='icon.png', v=1) }}"
+    />
+    <link
+      rel="stylesheet"
+      href="{{ url_for('static', filename='neo-tokyo.css') }}"
+    />
+    <title>Neo Tokyo &mdash; AI Visuals</title>
+  </head>
+  <body>
+    <main class="tokyo">
+      <header class="masthead">
+        <div>
+          <h1>Neo Tokyo</h1>
+          <p>The city breathes with the music.</p>
+        </div>
+        <a href="{{ url_for('landing_page') }}">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 12H4m7-7-7 7 7 7" />
+          </svg>
+          All visuals
+        </a>
+      </header>
+
+      <section
+        class="screen"
+        id="stage"
+        aria-label="Neo Tokyo visualizer"
+        aria-busy="true"
+      >
+        <canvas
+          id="world"
+          role="img"
+          aria-label="A nighttime walk through a rainy Tokyo backstreet under tangled cables, colorful lamps, and towering signs. Lanterns and floating holograms respond to microphone audio and reflect in the wet pavement."
+        ></canvas>
+        <div class="walk-status" id="walkStatus" role="status">
+          Entering the city
+        </div>
+        <span class="palette-name" id="paletteName">Midnight Drive</span>
+        <div class="transport">
+          <button
+            id="pause"
+            type="button"
+            class="icon-button"
+            aria-label="Pause walk"
+            title="Pause walk"
+          >
+            <svg class="pause-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M8 5v14m8-14v14" />
+            </svg>
+            <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m7 4 13 8-13 8z" />
+            </svg>
+          </button>
+          <button
+            id="fullscreen"
+            type="button"
+            class="icon-button"
+            aria-label="Enter fullscreen"
+            title="Enter fullscreen"
+          >
+            <svg class="expand-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" />
+            </svg>
+            <svg class="collapse-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 3v6H3m12-6v6h6m0 6h-6v6m-6 0v-6H3" />
+            </svg>
+          </button>
+        </div>
+      </section>
+
+      <section class="mixer" aria-label="Visualizer controls">
+        <div class="control audio-input">
+          <div class="control-label">
+            <span>Audio input</span
+            ><meter
+              id="micLevel"
+              min="0"
+              max="1"
+              value="0"
+              aria-label="Microphone signal level"
+              hidden
+            ></meter>
+          </div>
+          <button
+            id="microphone"
+            type="button"
+            aria-pressed="false"
+            aria-describedby="micMessage privacy"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="2" width="6" height="13" rx="3" />
+              <path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-4 0h8" />
+            </svg>
+            <span>Enable microphone</span>
+          </button>
+        </div>
+        <div class="control">
+          <label for="sensitivity"
+            >Sensitivity
+            <output id="sensitivityValue" for="sensitivity"
+              >1.0&times;</output
+            ></label
+          >
+          <input
+            id="sensitivity"
+            type="range"
+            min="0.4"
+            max="2.4"
+            step="0.1"
+            value="1"
+          />
+        </div>
+        <div class="control">
+          <label for="speed"
+            >Walking speed
+            <output id="speedValue" for="speed">1.0&times;</output></label
+          >
+          <input
+            id="speed"
+            type="range"
+            min="0.2"
+            max="2"
+            step="0.1"
+            value="1"
+          />
+        </div>
+        <div class="control">
+          <label for="atmosphere"
+            >Atmosphere
+            <output id="atmosphereValue" for="atmosphere">60%</output></label
+          >
+          <input
+            id="atmosphere"
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            value="60"
+          />
+        </div>
+        <div class="control palette-control">
+          <label for="palette">Color palette</label>
+          <select id="palette">
+            <option value="auto">Auto &middot; Music</option>
+            <option value="0">Midnight Drive</option>
+            <option value="1">Electric Sakura</option>
+            <option value="2">Tokyo Noir</option>
+            <option value="3">Digital Rain</option>
+          </select>
+        </div>
+      </section>
+      <footer>
+        <p id="micMessage" class="message" role="status"></p>
+        <p id="privacy">Microphone audio stays on your device.</p>
+      </footer>
+      <noscript>Enable JavaScript to enter Neo Tokyo.</noscript>
+    </main>
+    <script
+      type="module"
+      src="{{ url_for('static', filename='neo-tokyo.js') }}"
+    ></script>
+  </body>
+</html>

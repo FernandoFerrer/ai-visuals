@@ -227,6 +227,10 @@ body {
 .concept-card__art--synthwave { background: #210f36 url("synthwave/city.webp") center / cover no-repeat; }
 .concept-card--synthwave .concept-card__label { padding: 5px 8px; background: #160c20de; color: #ffe2cc; }
 .concept-card--synthwave .concept-card__action, .concept-card--synthwave .eyebrow { color: #ff8ec8; }
+.concept-card--tokyo:hover { border-color: #ffbc55; }
+.concept-card__art--tokyo { background: #080e17 url("neo-tokyo/preview.webp") center / cover no-repeat; }
+.concept-card--tokyo .concept-card__label { padding: 5px 8px; background: #0a0e13d9; color: #fff0d6; }
+.concept-card--tokyo .concept-card__action, .concept-card--tokyo .eyebrow { color: #ffbc55; }
 .concept-card--aura:hover { border-color: #7fcfc2; }
 .concept-card__art--aura { background: #05070a; }
 .aura-preview__ribbon,

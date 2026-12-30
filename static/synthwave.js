@@ -1,4 +1,5 @@
 import { BAND_COUNT, SynthwaveWorld } from "./synthwave-world.js";
+import { frequencyRanges, bandLevel } from "./audio-analysis.js";
 
 const byId = (id) => document.getElementById(id);
 const canvas = byId("world");
@@ -70,17 +71,6 @@ function microphoneError(error) {
   }
 }
 
-function frequencyRanges(context, analyser) {
-  const hzPerBin = context.sampleRate / analyser.fftSize;
-  const upperHz = Math.min(15000, context.sampleRate * .48);
-  const edge = (i) => Math.round(40 * (upperHz / 40) ** (i / BAND_COUNT) / hzPerBin);
-  return Array.from({ length: BAND_COUNT }, (_, i) => {
-    const first = Math.max(1, edge(i));
-    const end = Math.min(analyser.frequencyBinCount, Math.max(first + 1, edge(i + 1)));
-    return [first, end];
-  });
-}
-
 async function toggleMicrophone() {
   if (microphone) {
     stopMicrophone();
@@ -129,7 +119,7 @@ async function toggleMicrophone() {
     session.source.connect(analyser);
     session.analyser = analyser;
     session.bins = new Uint8Array(analyser.frequencyBinCount);
-    session.ranges = frequencyRanges(session.context, analyser);
+    session.ranges = frequencyRanges(session.context, analyser, BAND_COUNT);
     session.level = 0;
     signal.bands.fill(0);
     signal.pulses.length = 0;
@@ -139,18 +129,6 @@ async function toggleMicrophone() {
   } catch (error) {
     if (microphone === session) stopMicrophone(microphoneError(error));
   }
-}
-
-function bandLevel(bins, first, end) {
-  let peak = 0;
-  let total = 0;
-  for (let bin = first; bin < end; bin++) {
-    peak = Math.max(peak, bins[bin]);
-    total += bins[bin];
-  }
-  // Keep a narrow overtone visible even in the wider logarithmic treble bands.
-  const strength = (.86 * peak + .14 * total / (end - first)) / 255;
-  return (Math.max(0, strength - .14) / .86) ** 1.05;
 }
 
 function registerLevel(first, end) {

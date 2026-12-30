@@ -114,6 +114,11 @@ def aura_flow():
     return render_template("aura-flow.html")
 
 
+@app.get("/neo-tokyo")
+def neo_tokyo():
+    return render_template("neo-tokyo.html")
+
+
 @app.get("/gpu-status")
 def gpu_status():
     """Report the device that will be used before the camera starts."""

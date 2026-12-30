@@ -4,9 +4,9 @@
 
 ### Experiments for the living screen.
 
-Turn a camera feed into a canvas, let movement ripple through a living field, or take a music-driven ride down a neon highway.
+Turn a camera feed into a canvas, let movement ripple through a living field, or let your music light a neon highway and a rainy Tokyo backstreet.
 
-**Four interactive experiences · Live AI segmentation · Music-reactive animation**
+**Five interactive experiences · Live AI segmentation · Music-reactive animation**
 
 [Explore the visuals](#the-visuals) · [Get started](#get-started) · [Configure](#configuration)
 
@@ -42,12 +42,22 @@ Make your presence felt in a fluid field of soft color and shifting wakes. Camer
 
 [Open Aura Flow](http://127.0.0.1:5000/aura-flow) · Camera + YOLO
 
+### ◇ Neo Tokyo
+
+Take a slow, continuous walk through a winding Tokyo backstreet at night. Modeled plants, stools, and vending machines sit outside ramen bars and izakayas. Bass pulses through paper lanterns and shop windows, mids and highs shift the neon colors, and sharp beats add flicker to digital signs. The wet pavement reflects the changing lights.
+
+Crossing cables and wall bundles frame paper globes, box lanterns, and cool glass lamps. Signs range from small shop plaques to neon towers above the rooftops. Floating lemon, koi, and sakura projections brighten with the music.
+
+Choose **Midnight Drive**, **Electric Sakura**, **Tokyo Noir**, or **Digital Rain**, or let the music select coordinated palettes with smooth transitions. Adjust sensitivity, walking speed, and atmosphere, pause the walk, or enter fullscreen. The ambient walk works without a microphone and in silence. Microphone access starts only with **Enable microphone**; audio is analyzed locally, never recorded or transmitted, and released when leaving the visual.
+
+[Open Neo Tokyo](http://127.0.0.1:5000/neo-tokyo) · Microphone optional · WebGL
+
 ## Get started
 
 **You will need:**
 
 - Python 3.12 and [uv](https://docs.astral.sh/uv/getting-started/installation/).
-- A modern browser and a camera for the camera-based visuals; a microphone is optional for Synthwave Arcade.
+- A modern browser and a camera for the camera-based visuals; a microphone is optional for Synthwave Arcade and Neo Tokyo. Neo Tokyo needs WebGL and browser hardware acceleration.
 - An NVIDIA GPU accessible to CUDA for the default camera configuration. CPU inference can be selected explicitly, though it may be slower.
 
 From the project directory, start the app:
@@ -60,7 +70,7 @@ On Windows, you can instead double-click **`run_app.bat`**. The first run instal
 
 Open **[http://127.0.0.1:5000](http://127.0.0.1:5000)**, choose a visual, and allow camera or microphone access when prompted. Browser media access requires localhost or HTTPS. Use the fullscreen control in each experience to let the visual fill the screen.
 
-Synthwave Arcade can also run on its own with only Flask installed:
+Synthwave Arcade and Neo Tokyo can also run with only Flask installed:
 
 ```bash
 uv run --no-project --with flask python app.py
@@ -89,7 +99,9 @@ Camera visuals require CUDA by default and report an error if it is unavailable;
 
 ## How it works
 
-The Flask app serves the gallery and handles segmentation requests. For camera visuals, the browser reduces frames to a maximum dimension of 640 pixels and sends them to the local Flask server. YOLO returns mask polygons, which the browser scales and draws into the visual. GPU inference uses FP16; CPU inference uses full precision. Synthwave Arcade analyzes microphone audio locally in the browser using the Web Audio API.
+The Flask app serves the gallery and handles segmentation requests. For camera visuals, the browser reduces frames to a maximum dimension of 640 pixels and sends them to the local Flask server. YOLO returns mask polygons, which the browser scales and draws into the visual. GPU inference uses FP16; CPU inference uses full precision. Synthwave Arcade and Neo Tokyo share logarithmic frequency analysis using the browser's Web Audio API. Neo Tokyo normalizes and smooths live input with a silence gate, separate attack/release times, and transient detection.
+
+Neo Tokyo uses native WebGL without a rendering library or external CDN. Fifteen street sections are recycled ahead of the camera; geometry buffers, generated facade textures, and materials are reused. A lower-resolution mirrored scene supplies matching wet-pavement reflections, and a final shader adds restrained bloom, rain, and atmosphere. Rendering resolution is capped, hidden tabs suspend animation, reduced-motion settings start the walk paused, and audio and graphics resources are cleaned up on exit. The scene restores after a browser back/forward-cache return or WebGL context restoration.
 
 ---
 
