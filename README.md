@@ -44,11 +44,13 @@ Make your presence felt in a fluid field of soft color and shifting wakes. Camer
 
 ### ◇ Neo Tokyo
 
-Take a slow, continuous walk through a winding Tokyo backstreet at night. Modeled plants, stools, and vending machines sit outside ramen bars and izakayas. Bass pulses through paper lanterns and shop windows, mids and highs shift the neon colors, and sharp beats add flicker to digital signs. The wet pavement reflects the changing lights.
+![A beat lights up Neo Tokyo's lanterns, neon signs, floating lemon hologram, and wet pavement](static/neo-tokyo/preview.webp)
 
-Crossing cables and wall bundles frame paper globes, box lanterns, and cool glass lamps. Signs range from small shop plaques to neon towers above the rooftops. Floating lemon, koi, and sakura projections brighten with the music.
+Take a continuous 3D walk through a rainy Tokyo backstreet. Tangled cables frame paper globes, box lanterns, and cool glass lamps. Neon signs rise above ramen bars and izakayas, and floating lemon, koi, and sakura holograms light up the alley.
 
-Choose **Midnight Drive**, **Electric Sakura**, **Tokyo Noir**, or **Digital Rain**, or let the music select coordinated palettes with smooth transitions. Adjust sensitivity, walking speed, and atmosphere, pause the walk, or enter fullscreen. The ambient walk works without a microphone and in silence. Microphone access starts only with **Enable microphone**; audio is analyzed locally, never recorded or transmitted, and released when leaving the visual.
+Select **Enable microphone** to send a sweep of light down the street with each detected beat. Bass pulses through lanterns and shop windows, mids and highs shift the neon, and holograms swell and brighten. The wet pavement catches the moving light. Use **Sensitivity** to dial in quieter or louder input, and choose a fixed palette or **Auto · Music**.
+
+Adjust walking speed and atmosphere, pause the walk, or enter fullscreen. The ambient walk continues in silence. The browser analyzes microphone audio locally and releases the input when you leave the visual.
 
 [Open Neo Tokyo](http://127.0.0.1:5000/neo-tokyo) · Microphone optional · WebGL
 

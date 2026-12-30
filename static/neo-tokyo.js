@@ -1,4 +1,8 @@
-import { NeoTokyoWorld, PALETTES } from "./neo-tokyo-world.js";
+import {
+  BEAT_WAVE_SECONDS,
+  NeoTokyoWorld,
+  PALETTES,
+} from "./neo-tokyo-world.js";
 import { frequencyRanges } from "./audio-analysis.js";
 
 const byId = (id) => document.getElementById(id);
@@ -12,8 +16,12 @@ const fullscreenButton = byId("fullscreen");
 const paletteInput = byId("palette");
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const settings = { sensitivity: 1, speed: 1, atmosphere: 60 };
-const signal = { bass: 0, mid: 0, high: 0, energy: 0, beat: 0 };
+const signal = { bass: 0, mid: 0, high: 0, energy: 0, beat: 0, waves: [] };
 const bands = ["bass", "mid", "high"];
+const continuousSignals = [...bands, "energy"];
+const BAND_COUNT = 48;
+const REGISTER_EDGES = [0, 12, 32, BAND_COUNT];
+const ONSET_WEIGHTS = [0.55, 0.38, 0.32];
 const clamp = (value) => Math.max(0, Math.min(1, value));
 const ease = (value, target, dt, seconds) =>
   value + (target - value) * (1 - Math.exp(-dt / seconds));
@@ -24,7 +32,7 @@ let paused = reducedMotion.matches,
   frame = 0,
   lastFrame = null;
 let elapsed = 0,
-  travel = 0;
+  travel = -0.65;
 let palette = 0,
   nextPalette = 0;
 let fullscreenFallback = false,
@@ -44,6 +52,7 @@ function updateStatus() {
   micButton.setAttribute("aria-pressed", String(live));
   micButton.disabled = Boolean(loadError);
   micLevel.hidden = !live || paused;
+  byId("sensitivityHint").hidden = live;
   if (!live) micLevel.value = 0;
   status.dataset.state = loadError
     ? "error"
@@ -69,6 +78,14 @@ function updateStatus() {
 function stopMicrophone(message = "") {
   const session = microphone;
   microphone = null;
+  for (const name of continuousSignals) signal[name] = 0;
+  signal.beat = 0;
+  signal.waves.length = 0;
+  if (paletteInput.value === "auto") {
+    palette = 0;
+    world?.setPalette(palette);
+    byId("paletteName").textContent = PALETTES[palette].name;
+  }
   if (session) {
     session.stream?.getTracks().forEach((track) => track.stop());
     session.source?.disconnect();
@@ -78,6 +95,7 @@ function stopMicrophone(message = "") {
   }
   byId("micMessage").textContent = message;
   updateStatus();
+  requestFrame();
 }
 
 function microphoneError(error) {
@@ -150,23 +168,21 @@ async function toggleMicrophone() {
     await Promise.all([resumed, captured]);
     if (microphone !== session || !active) return;
     const analyser = session.context.createAnalyser();
-    analyser.fftSize = 4096;
-    analyser.smoothingTimeConstant = 0.14;
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0;
     session.source = session.context.createMediaStreamSource(session.stream);
     session.source.connect(analyser);
     // Deliberately never connect to the audio destination: no feedback/monitoring.
     session.analyser = analyser;
     session.bins = new Float32Array(analyser.frequencyBinCount);
     session.wave = new Float32Array(analyser.fftSize);
-    const ranges = frequencyRanges(session.context, analyser, 48);
-    session.ranges = [
-      [ranges[0][0], ranges[11][1]], // 40 to about 175 Hz
-      [ranges[12][0], ranges[31][1]], // 175 Hz to about 2 kHz
-      [ranges[32][0], ranges[47][1]],
-    ];
+    session.ranges = frequencyRanges(session.context, analyser, BAND_COUNT);
+    session.peaks = new Float32Array(BAND_COUNT);
+    session.background = new Float32Array(BAND_COUNT).fill(-84);
     session.referenceDb = -53;
-    session.beatAverage = 0;
-    session.previousDrive = 0;
+    session.volumeDb = -72;
+    session.fluxAverage = 0;
+    session.previousFlux = 0;
     session.pulse = 0;
     session.lastOnset = -1;
     session.lastSound = elapsed;
@@ -181,7 +197,59 @@ async function toggleMicrophone() {
   }
 }
 
+function readSpectrum(session, targets, gate, gainDb, dt) {
+  const { bins, ranges, peaks, background } = session;
+  let maxPeak = -120;
+  for (let i = 0; i < BAND_COUNT; i++) {
+    const [start, end] = ranges[i];
+    let peak = -120;
+    for (let bin = start; bin < end; bin++) peak = Math.max(peak, bins[bin]);
+    peaks[i] = peak;
+    maxPeak = Math.max(maxPeak, peak);
+  }
+  const reference = Math.max(-60, Math.min(-22, maxPeak + 3));
+  session.referenceDb = ease(
+    session.referenceDb,
+    reference,
+    dt,
+    reference > session.referenceDb ? 0.48 : 3.2,
+  );
+
+  // Detect new spectral energy inside each register. A kick or snare can add
+  // energy to a quiet band even when the loudest note hasn't changed at all.
+  const smoothing = 1 - Math.exp(-dt / 0.15);
+  let flux = 0;
+  for (let register = 0; register < bands.length; register++) {
+    const start = REGISTER_EDGES[register],
+      end = REGISTER_EDGES[register + 1];
+    let strongest = -120,
+      maxRise = 0,
+      totalRise = 0;
+    for (let i = start; i < end; i++) {
+      strongest = Math.max(strongest, peaks[i]);
+      // Measure the rise in dB before normalization. Even a loud, sustained mix
+      // leaves headroom for a new drum hit in one part of the spectrum.
+      const db = Math.max(-84, peaks[i]);
+      const audible = clamp((db + gainDb + 76) / 22) * gate;
+      const rise = clamp((db - background[i] - 1.3) / 16) * audible;
+      maxRise = Math.max(maxRise, rise);
+      totalRise += rise;
+      background[i] += (db - background[i]) * smoothing;
+    }
+    const accent = 0.69 * maxRise + 0.31 * totalRise / (end - start);
+    const sustain = clamp((strongest - session.referenceDb + gainDb + 34) / 34) ** 1.3 * gate;
+    targets[bands[register]] = clamp((0.42 * sustain + 0.84 * accent) * settings.sensitivity);
+    flux += ONSET_WEIGHTS[register] * accent;
+  }
+  return flux;
+}
+
 function updateSignal(dt) {
+  while (
+    signal.waves.length &&
+    elapsed - signal.waves[0].time >= BEAT_WAVE_SECONDS
+  )
+    signal.waves.shift();
   const session = microphone?.analyser ? microphone : null;
   const targets = { bass: 0, mid: 0, high: 0, energy: 0, beat: 0 };
   if (session) {
@@ -190,43 +258,32 @@ function updateSignal(dt) {
     let sum = 0;
     for (const sample of session.wave) sum += sample * sample;
     const levelDb = 10 * Math.log10(Math.max(1e-12, sum / session.wave.length));
-    const gainDb = 12 * Math.log10(settings.sensitivity);
-    const gate = clamp((levelDb + gainDb + 66) / 16);
-    // Float dB bins preserve quiet signals that fall below a byte analyzer's range.
-    const peaks = session.ranges.map(([start, end]) => {
-      let peak = -120;
-      for (let bin = start; bin < end; bin++)
-        peak = Math.max(peak, session.bins[bin]);
-      return peak;
-    });
-    const reference = Math.max(-60, Math.min(-22, Math.max(...peaks) + 3));
-    session.referenceDb = ease(
-      session.referenceDb,
-      reference,
-      dt,
-      reference > session.referenceDb ? 0.48 : 3.2,
-    );
-    bands.forEach((name, i) => {
-      targets[name] =
-        clamp((peaks[i] - session.referenceDb + gainDb + 36) / 36) ** 1.3 *
-        gate;
-    });
+    const gainDb = 20 * Math.log10(settings.sensitivity);
+    const gate = clamp((levelDb + gainDb + 66) / 14);
+    const spectralFlux = readSpectrum(session, targets, gate, gainDb, dt);
     const { bass, mid, high } = targets;
     targets.energy =
       0.55 * Math.max(bass, mid, high) + (0.45 * (bass + mid + high)) / 3;
-    const drive = 0.53 * bass + 0.27 * mid + 0.2 * high;
-    const onset = drive - session.beatAverage;
-    session.beatAverage = ease(session.beatAverage, drive, dt, 0.6);
-    session.pulse = ease(session.pulse, 0, dt, 0.135);
+    const volumeRise = clamp((levelDb - session.volumeDb) / 15) * gate;
+    session.volumeDb = ease(session.volumeDb, Math.max(-72, levelDb), dt, 0.23);
+    const flux = spectralFlux + 0.31 * volumeRise;
+    const threshold = Math.max(0.065, 0.035 + session.fluxAverage * 1.42) / Math.sqrt(settings.sensitivity);
+    session.fluxAverage = ease(session.fluxAverage, flux, dt, 0.68);
+    session.pulse = ease(session.pulse, 0, dt, 0.14);
     if (
-      onset > 0.085 &&
-      drive - session.previousDrive > 0.008 &&
-      elapsed - session.lastOnset > 0.27
+      flux > threshold &&
+      flux > session.previousFlux + 0.003 &&
+      elapsed - session.lastOnset > 0.29
     ) {
-      session.pulse = clamp(0.3 + onset * 2.3);
+      session.pulse = clamp((0.65 + (flux - threshold) * 1.24) * settings.sensitivity);
       session.lastOnset = elapsed;
+      signal.waves.push({
+        time: elapsed,
+        origin: travel,
+        strength: session.pulse,
+      });
     }
-    session.previousDrive = drive;
+    session.previousFlux = flux;
     targets.beat = session.pulse;
 
     if (targets.energy > 0.12) {
@@ -238,7 +295,7 @@ function updateSignal(dt) {
       session.quiet = quiet;
       updateStatus();
     }
-    const level = Math.round(clamp((levelDb + 65) / 42) * 40) / 40;
+    const level = Math.round(clamp((levelDb + gainDb + 65) / 48) * 40) / 40;
     if (micLevel.value !== level) micLevel.value = level;
     const muted =
       session.context.state != "running" ||
@@ -250,14 +307,14 @@ function updateSignal(dt) {
         : "";
     }
   }
-  for (const name of Object.keys(targets)) {
-    const attack = name === "beat" ? 0.038 : 0.08;
-    const release = name === "beat" ? 0.12 : 0.31;
+  // The onset envelope already has a release. Send its attack to the lights this frame.
+  signal.beat = targets.beat;
+  for (const name of continuousSignals) {
     signal[name] = ease(
       signal[name],
       targets[name],
       dt,
-      targets[name] > signal[name] ? attack : release,
+      targets[name] > signal[name] ? 0.027 : 0.14,
     );
   }
   if (
@@ -266,18 +323,17 @@ function updateSignal(dt) {
     elapsed > nextPalette &&
     signal.energy > 0.12
   ) {
-    const candidate =
-      signal.high > Math.max(signal.mid, signal.bass) * 1.12
-        ? 1
-        : signal.bass > signal.mid * 1.35
-          ? 2
-          : signal.mid > signal.bass * 1.3
-            ? 3
-            : 0;
-    palette = candidate;
+    palette = musicPalette();
     nextPalette = elapsed + 8;
     byId("paletteName").textContent = PALETTES[palette].name;
   }
+}
+
+function musicPalette() {
+  if (signal.high > Math.max(signal.mid, signal.bass) * 1.12) return 1;
+  if (signal.bass > signal.mid * 1.35) return 2;
+  if (signal.mid > signal.bass * 1.3) return 3;
+  return 0;
 }
 
 function requestFrame() {
@@ -287,11 +343,11 @@ function requestFrame() {
 
 function draw(now) {
   frame = 0;
-  const dt = lastFrame === null ? 0 : Math.min(0.08, (now - lastFrame) / 1000);
+  const dt = lastFrame === null ? 0 : Math.min(0.25, (now - lastFrame) / 1000);
   lastFrame = now;
   if (!paused) {
     elapsed += dt;
-    travel += dt * 0.4 * settings.speed * (reducedMotion.matches ? 0.4 : 1);
+    travel += Math.min(dt, 0.08) * 0.4 * settings.speed * (reducedMotion.matches ? 0.4 : 1);
     updateSignal(dt);
   }
   const paletteMoving = world.render(
@@ -332,7 +388,8 @@ for (const name of Object.keys(settings)) {
   sync();
 }
 paletteInput.addEventListener("change", (event) => {
-  if (event.target.value !== "auto") palette = Number(event.target.value);
+  palette = event.target.value === "auto" ? musicPalette() : Number(event.target.value);
+  world?.setPalette(palette);
   nextPalette = elapsed + 1;
   byId("paletteName").textContent = PALETTES[palette].name;
   requestFrame();
@@ -432,6 +489,7 @@ async function start() {
     world = scene;
     await scene.load();
     if (!active || scene.disposed) return;
+    scene.setPalette(palette);
     observer = new ResizeObserver(() => {
       scene.resize();
       requestFrame();

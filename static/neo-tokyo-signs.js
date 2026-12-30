@@ -110,11 +110,14 @@ export const HOLOGRAM_LABELS = {
   citrus: { cell: 13, title: "レモン", subtitle: "CITRUS SODA" },
   koi: { cell: 14, title: "錦鯉", subtitle: "KOI GARDEN" },
   sakura: { cell: 15, title: "夜桜", subtitle: "NIGHT BLOOM" },
+  crane: { cell: 16, title: "折鶴", subtitle: "PAPER CRANE" },
+  jellyfish: { cell: 17, title: "海月", subtitle: "MOON JELLY" },
 };
+export const PORTRAIT_CELL = 18;
 
 const SIZE = 256;
 const COLUMNS = 4;
-const ROWS = 4;
+const ROWS = 8; // Power of two for mipmapped WebGL 1 uploads.
 const FONT = '"Yu Gothic", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif';
 
 export function signUV(cell) {
@@ -124,7 +127,7 @@ export function signUV(cell) {
   return [x + 0.004, y + 0.004, x + 1 / COLUMNS - 0.004, y + 1 / ROWS - 0.004];
 }
 
-export function makeSignAtlas() {
+export function makeSignAtlas(portrait) {
   const canvas = document.createElement("canvas");
   canvas.width = SIZE * COLUMNS;
   canvas.height = SIZE * ROWS;
@@ -366,5 +369,7 @@ export function makeSignAtlas() {
     }
     draw.restore();
   }
+  draw.drawImage(portrait, (PORTRAIT_CELL % COLUMNS) * SIZE + 5,
+    Math.floor(PORTRAIT_CELL / COLUMNS) * SIZE + 8, SIZE - 10, SIZE - 16);
   return canvas;
 }

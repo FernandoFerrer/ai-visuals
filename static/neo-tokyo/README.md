@@ -2,7 +2,7 @@
 
 `facades-v2.png` and `skyline.png` are local assets made with the built-in ImageGen tool using the supplied Neo Tokyo brief as a reference. The facade atlas contains four equal quadrants. UV coordinates select each shopfront and its lighted windows. The street renderer models the plants, stools, projecting signs, fixtures, and reflections in WebGL.
 
-`preview.webp` is a capture of the actual WebGL canvas, without interface overlays. It is the gallery thumbnail.
+`preview.webp` shows the WebGL scene during a beat, with the light sweep visible in the pavement. The gallery and project README use this same capture.
 
 ## Facade revision prompt
 

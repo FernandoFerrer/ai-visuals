@@ -43,7 +43,7 @@
         <canvas
           id="world"
           role="img"
-          aria-label="A nighttime walk through a rainy Tokyo backstreet under tangled cables, colorful lamps, and towering signs. Lanterns and floating holograms respond to microphone audio and reflect in the wet pavement."
+          aria-label="A rainy Tokyo alley with an open ramen kitchen, a holographic parasol host, and floating projections. Microphone audio lights the shops, drifting fog, and wet pavement."
         ></canvas>
         <div class="walk-status" id="walkStatus" role="status">
           Entering the city
@@ -90,7 +90,7 @@
               min="0"
               max="1"
               value="0"
-              aria-label="Microphone signal level"
+              aria-label="Microphone level after sensitivity adjustment"
               hidden
             ></meter>
           </div>
@@ -117,6 +117,7 @@
           <input
             id="sensitivity"
             type="range"
+            aria-describedby="sensitivityHint"
             min="0.4"
             max="2.4"
             step="0.1"
@@ -164,7 +165,7 @@
       </section>
       <footer>
         <p id="micMessage" class="message" role="status"></p>
-        <p id="privacy">Microphone audio stays on your device.</p>
+        <p id="privacy"><span id="sensitivityHint">Sensitivity and Auto · Music use the microphone. </span>Microphone audio stays on your device.</p>
       </footer>
       <noscript>Enable JavaScript to enter Neo Tokyo.</noscript>
     </main>

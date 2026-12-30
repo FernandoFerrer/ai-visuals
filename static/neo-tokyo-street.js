@@ -1,5 +1,6 @@
 import { SIGNS, signUV } from "./neo-tokyo-signs.js";
 import { addHologram, projectionAt } from "./neo-tokyo-holograms.js";
+import { addRamenKitchen } from "./neo-tokyo-kitchen.js";
 
 export const SECTION_LENGTH = 6;
 const TIMBER = [0.12, 0.079, 0.053];
@@ -61,7 +62,7 @@ export class Geometry {
       this.quad(
         face.map((n) => points[n]),
         undefined,
-        kind === 1
+        kind === 1 || kind === 21 || kind === 22
           ? shade(color, [0.9, 0.76, 1.04, 0.89, 1.2, 0.46][i])
           : color,
         kind,
@@ -73,7 +74,7 @@ export class Geometry {
   // The profile also describes lids, soil surfaces, and rolled ceramic rims.
   lathe(x, z, profile, color, kind = 1, seed = 0.5, sides = 12) {
     const base = profile[0][0];
-    const height = profile.at(-1)[0] - base;
+    const height = profile.at(-1)[0] - base || 1; // Flat caps have a constant V coordinate.
     const point = ([y, radius], u) => [
       x + Math.cos(u * tau) * radius,
       y,
@@ -308,6 +309,15 @@ function contactShadow(mesh, x, z, radius, opacity) {
   );
 }
 
+// Feathered layers at different depths let the walker pass between the light sources.
+function addMist(mesh, x, y, z, radius, height, side, tint, kind, seed) {
+  const slant = side * radius * 0.30;
+  mesh.quad([
+    [x - radius, y - height, z - slant], [x + radius, y - height, z + slant],
+    [x + radius, y + height, z + slant], [x - radius, y + height, z - slant],
+  ], undefined, tint, kind, seed);
+}
+
 const LAMPS = {
   column: { radius: 0.205, height: 0.79, tint: [1, 0.28, 0.102], rim: 0.67 },
   globe: { radius: 0.275, height: 0.56, tint: [1, 0.73, 0.3], rim: 0.27 },
@@ -444,6 +454,7 @@ function addSign(mesh, name, x, y, z, side, scale = 1) {
       METAL,
     );
   }
+  return centerX;
 }
 
 function addCable(mesh, a, b, sag, radius, color, sideBend = 0) {
@@ -536,10 +547,8 @@ function addCables(mesh, index, walls, clearance) {
 const SHOPS = [
   {
     signs: ["ramen", "bowl", "oden"],
-    sill: [0.32, 0.82, 0.243],
     roof: 0.604,
     vent: [0.832, 0.66],
-    trim: [0.32, 0.82, 0.39],
   },
   {
     signs: ["izakaya", "coffee", "inn"],
@@ -575,6 +584,7 @@ export function makeSection(index) {
     let tile = Math.floor(hash(index * 1.7 + side * 21) * SHOPS.length);
     if (index === 0) tile = side < 0 ? 0 : 1;
     if (index === 1) tile = side < 0 ? 2 : 3;
+    if (projection?.name === "host" && side === projection.side) tile = 1;
     const shop = SHOPS[tile];
     const x = side * (2.43 + hash(index + side * 91) * 0.28);
     walls.push(x);
@@ -604,7 +614,9 @@ export function makeSection(index) {
         seedValue,
       );
     };
-    wall(x, 0.003, 0.002, 0.997, 0.997);
+    if (tile === 0)
+      addRamenKitchen(solid, effects, { x, side, faceY, faceZ, texture, wall, seed });
+    else wall(x, 0.003, 0.002, 0.997, 0.997);
     const upper = height + 1.9 + hash(index * 3 + side * 13) * 3.8;
     solid.box(
       x + side * 0.25,
@@ -637,48 +649,28 @@ export function makeSection(index) {
       0.105,
       METAL,
     );
-    solid.box(x - side * 0.18, 0.043, 3, 0.76, 0.09, 6, [0.135, 0.128, 0.113]);
+    const pavementWidth = tile === 0 ? 1.45 : 0.76;
+    solid.box(x - side * (pavementWidth / 2 - 0.20), 0.043, 3, pavementWidth, 0.09, 6, [0.135, 0.128, 0.113]);
 
-    const [sillStart, sillEnd, sillHeight] = shop.sill;
-    const [trimStart, trimEnd, trimHeight] = shop.trim;
-    const counter = tile === 0;
-    solid.box(
-      x - side * (counter ? 0.22 : 0.092),
-      faceY(sillHeight),
-      faceZ((sillStart + sillEnd) / 2),
-      counter ? 0.41 : 0.21,
-      counter ? 0.099 : 0.067,
-      (sillEnd - sillStart) * 6,
-      shade(TIMBER, 1.47),
-    );
-    solid.box(
-      x - side * 0.055,
-      faceY(trimHeight),
-      faceZ((trimStart + trimEnd) / 2),
-      0.13,
-      0.052,
-      (trimEnd - trimStart) * 6,
-      shade(TIMBER, 0.8),
-    );
-    if (counter) {
+    if (tile === 0) {
       for (const u of [0.47, 0.66]) {
-        const stoolX = x - side * 0.58,
+        const stoolX = x - side * 0.96,
           z = faceZ(u);
         addStool(solid, stoolX, z);
         contactShadow(effects, stoolX, z, 0.38, 0.56);
       }
-    }
-    if (tile === 1 || tile === 3) {
-      for (const u of [sillStart, sillEnd])
-        solid.box(
-          x - side * 0.11,
-          faceY((sillHeight + trimHeight) / 2),
-          faceZ(u),
-          0.2,
-          (trimHeight - sillHeight) * height,
-          0.065,
-          TIMBER,
-        );
+    } else {
+      const [sillStart, sillEnd, sillHeight] = shop.sill;
+      const [trimStart, trimEnd, trimHeight] = shop.trim;
+      solid.box(x - side * 0.092, faceY(sillHeight), faceZ((sillStart + sillEnd) / 2),
+        0.21, 0.067, (sillEnd - sillStart) * SECTION_LENGTH, shade(TIMBER, 1.47));
+      solid.box(x - side * 0.055, faceY(trimHeight), faceZ((trimStart + trimEnd) / 2),
+        0.13, 0.052, (trimEnd - trimStart) * SECTION_LENGTH, shade(TIMBER, 0.8));
+      if (tile === 1 || tile === 3) {
+        for (const u of [sillStart, sillEnd])
+          solid.box(x - side * 0.11, faceY((sillHeight + trimHeight) / 2), faceZ(u),
+            0.2, (trimHeight - sillHeight) * height, 0.065, TIMBER);
+      }
     }
     if (tile === 2) {
       // Move the existing vending-machine face out onto a freestanding metal case.
@@ -721,9 +713,8 @@ export function makeSection(index) {
     if (index === 0) style = side < 0 ? "column" : "globe";
     if (tile === 2) style = "capsule";
     const lampX = x - side * (style === "capsule" ? 0.19 : 0.61);
-    lamps.push(
-      addLamp(solid, x, lampX, roofY, lampZ, style, seed, 0.9 + seed * 0.23),
-    );
+    const lamp = addLamp(solid, x, lampX, roofY, lampZ, style, seed, 0.9 + seed * 0.23);
+    lamps.push(lamp);
     if (tile === 3 || (tile === 1 && seed > 0.62)) {
       const accentStyle = style === "bell" ? "shoji" : "bell";
       addLamp(
@@ -750,7 +741,13 @@ export function makeSection(index) {
         ? roofY - 0.33
         : roofY + 0.15 + (SIGNS[sign].height * scale) / 2;
     const signZ = 3.37 + hash(index - side * 8) * 1.94;
-    addSign(solid, sign, x, signY, signZ, side, scale);
+    const signX = addSign(solid, sign, x, signY, signZ, side, scale);
+    const fixture = SIGNS[sign];
+    addMist(effects, signX, signY - 0.15, signZ + 0.03, 1.24, 1.24, side, fixture.tint, 19, fixture.color);
+    addMist(effects, lampX - side * 0.15, lamp.position[1] - 0.32, lampZ - 0.03,
+      1.30, 1.18, side, lamp.tint, 18, seed);
+    addMist(effects, signX - side * 0.76, 0.72, signZ - 1.18,
+      1.82, 0.90, side, fixture.tint, 20, fixture.color);
     if (index === 1 && side < 0)
       addSign(solid, "transit", x, roofY + 0.82, 2.15, side);
     if (index === 1 && side > 0)
@@ -764,18 +761,8 @@ export function makeSection(index) {
     }
     if (index >= 3 && index % 6 === 3 && side === ((index - 3) % 12 ? -1 : 1))
       addSign(solid, "rooftop", x, upper + 0.9, 3.38, side);
-    if (tile === 2 || seed > 0.72)
-      solid.box(
-        x - side * 0.43,
-        roofY - 0.16,
-        2.4,
-        0.035,
-        0.028,
-        2.63,
-        [1, 1, 1],
-        4,
-        seed,
-      );
+    // Segmented neon on the front lip of the eave reads as a meter from the street.
+    solid.box(x - side * 0.472, roofY - 0.096, 3, 0.028, 0.046, 5.38, fixture.tint, 4, fixture.color);
 
     const [ventU, ventHeight] = shop.vent;
     const ventX = x - side * 0.13,
@@ -810,9 +797,8 @@ export function makeSection(index) {
       }
     }
 
-    if (tile === 0 || tile === 2) {
-      const z = tile === 0 ? faceZ(0.45) : 4.8;
-      const y = tile === 0 ? faceY(sillHeight) + 0.13 : 0.09;
+    if (tile === 2) {
+      const z = 4.8, y = 0.09;
       effects.quad(
         [
           [x - side * 0.86, y, z],
@@ -834,5 +820,5 @@ export function makeSection(index) {
     projection ? 1.02 : projectionAt(index + 1) ? 0.52 : 0,
   );
   if (projection) addHologram(solid, effects, projection, walls);
-  return { solid, effects, lamps, hologram: projection?.center };
+  return { solid, effects, lamps, hologram: projection && [...projection.center, projection.motion] };
 }

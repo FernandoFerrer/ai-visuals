@@ -1,11 +1,14 @@
-import { HOLOGRAM_LABELS, signUV } from "./neo-tokyo-signs.js";
+import { HOLOGRAM_LABELS, PORTRAIT_CELL, signUV } from "./neo-tokyo-signs.js";
 
 const TAU = Math.PI * 2;
 const EMITTER = [0.072, 0.102, 0.128];
 const PROJECTIONS = [
-  { name: "citrus", tint: [1, 0.88, 0.22], phase: 0.17 },
-  { name: "koi", tint: [0.18, 0.92, 1], phase: 0.51 },
-  { name: "sakura", tint: [1, 0.31, 0.75], phase: 0.83 },
+  { name: "host", tint: [0.12, 0.94, 1], phase: 0.31, motion: 1 },
+  { name: "crane", tint: [1, 0.57, 0.30], phase: 0.66, motion: 3 },
+  { name: "jellyfish", tint: [0.58, 0.52, 1], phase: 0.76, motion: 2 },
+  { name: "koi", tint: [0.18, 0.92, 1], phase: 0.51, motion: 0 },
+  { name: "sakura", tint: [1, 0.31, 0.75], phase: 0.83, motion: 0 },
+  { name: "citrus", tint: [1, 0.88, 0.22], phase: 0.17, motion: 0 },
 ];
 
 function stroke(mesh, point, steps, width, tint, phase) {
@@ -164,16 +167,129 @@ function sakura(mesh, point, tint, phase) {
   );
 }
 
-const SHAPES = { citrus, koi, sakura };
+// Folded paper and the parasol share faceted panels with luminous creases.
+function facet(mesh, point, corners, tint, phase) {
+  const vertices = corners.map(point);
+  for (let i = 1; i < vertices.length - 1; i++)
+    for (const j of [0, i, i + 1]) mesh.vertex(vertices[j], [0, 0], tint, 11, phase);
+}
+
+function crane(mesh, point, tint, phase) {
+  const breast = [-0.28, 0.02, -0.22], back = [0.26, 0.16, 0.08];
+  const keel = [0.02, -0.31, -0.06], tail = [1.32, 0.45, 0.16];
+  const neck = [-0.76, 0.61, -0.18], beak = [-1.23, 0.44, -0.25];
+  const pearl = [1, 0.88, 0.70], coral = [1, 0.29, 0.26];
+  const fold = (corners, ink) => {
+    facet(mesh, point, corners, ink, phase);
+    for (let i = 0; i < corners.length; i++)
+      mesh.beam(point(corners[i]), point(corners[(i + 1) % corners.length]), 0.012, ink, 12, phase);
+  };
+  fold([back, tail, keel], coral);
+  fold([breast, back, keel], pearl);
+  fold([breast, neck, [-0.59, 0.48, -0.08], keel], tint);
+  fold([neck, beak, [-0.68, 0.39, -0.21]], pearl);
+  for (const [tip, crease, shoulder] of [
+    [[-0.98, 0.97, 0.66], [-0.24, 0.38, 0.27], [-0.65, 0.23, 0.49]],
+    [[1.14, 0.92, -0.73], [0.40, 0.31, -0.36], [0.68, 0.05, -0.58]],
+  ]) {
+    fold([back, tip, crease], pearl);
+    fold([crease, tip, shoulder, breast], tint);
+  }
+}
+
+function jellyfish(mesh, point, tint, phase) {
+  const bell = (u, v) => {
+    const a = v * TAU, r = Math.sin(u * Math.PI * 0.53) * 0.72;
+    return point([r * Math.cos(a), 0.15 + 0.65 * Math.cos(u * Math.PI * 0.55)
+      + 0.064 * u ** 4 * Math.cos(a * 8), r * Math.sin(a) * 0.83]);
+  };
+  for (let row = 0; row < 5; row++) {
+    for (let i = 0; i < 24; i++) {
+      const a = row / 5, b = (row + 1) / 5, v = i / 24, w = (i + 1) / 24;
+      mesh.quad([bell(a, v), bell(a, w), bell(b, w), bell(b, v)], undefined, tint, 11, phase);
+    }
+  }
+  for (const u of [0.45, 0.82, 1]) stroke(mesh, (v) => bell(u, v), 32, 0.012, tint, phase);
+  for (let i = 0; i < 8; i++) {
+    const a = TAU * i / 8;
+    const ink = i % 2 ? tint : [0.37, 0.94, 1];
+    stroke(mesh, (u) => bell(u, i / 8), 8, 0.011, ink, phase);
+    stroke(mesh, (u) => point([
+      Math.cos(a) * (0.53 - 0.24 * u) + 0.13 * u * Math.sin(a + 7 * u),
+      0.13 - u * (1.1 + (i % 3) * 0.13),
+      Math.sin(a) * 0.44 + 0.10 * Math.cos(7 * u + a) * u,
+    ]), 14, i % 2 ? 0.013 : 0.020, ink, phase);
+  }
+}
+
+function host(mesh, point, tint, phase) {
+  const silk = [0.07, 0.54, 0.80], pearl = [0.67, 1, 1], plum = [0.98, 0.37, 0.69];
+  const line = (a, b, ink = tint, radius = 0.012) => mesh.beam(point(a), point(b), radius, ink, 12, phase);
+  // Elliptical sections give the robe and each sleeve their own silhouette.
+  const loft = (rings, ink, rims = [], brocade = false) => {
+    const sample = ([y, rx, rz, x = 0, z = 0], t) =>
+      [x + rx * Math.cos(t * TAU), y, z + rz * Math.sin(t * TAU)];
+    const height = rings.at(-1)[0] - rings[0][0];
+    const v = (row) => (rings[row][0] - rings[0][0]) / height;
+    for (let j = 1; j < rings.length; j++) {
+      for (let i = 0; i < 12; i++) {
+        const a = i / 12, b = (i + 1) / 12;
+        const corners = [sample(rings[j - 1], a), sample(rings[j - 1], b), sample(rings[j], b), sample(rings[j], a)];
+        mesh.quad(corners.map(point), [a, v(j - 1), b, v(j)], ink, brocade ? 23 : 11, phase);
+        if (rims.includes(j)) line(corners[2], corners[3], ink, 0.009);
+      }
+    }
+  };
+  loft([[-1.02, 0.32, 0.23], [-0.88, 0.33, 0.22], [-0.18, 0.23, 0.16],
+    [0.06, 0.19, 0.145], [0.38, 0.31, 0.16], [0.47, 0.115, 0.10]], tint, [1, 5], true);
+  for (const side of [-1, 1]) {
+    const reach = side < 0 ? 0.49 : 0.38;
+    loft([[-0.38, 0.13, 0.15, side * reach], [-0.12, 0.15, 0.16, side * reach],
+      [0.23, 0.16, 0.13, side * (reach - 0.03), -0.07], [0.38, 0.11, 0.13, side * 0.23]], silk, [1, 3], true);
+    line([side * 0.25, 0.34, -0.14], [side * reach, -0.37, -0.13], pearl);
+    line([side * 0.20, -0.16, -0.10], [side * 0.27, -0.99, -0.14], silk);
+  }
+  loft([[-0.17, 0.237, 0.175], [-0.12, 0.239, 0.181], [0.025, 0.218, 0.162]], plum, [1, 2]);
+  line([-0.115, 0.45, -0.09], [0.14, 0.02, -0.15], pearl, 0.023);
+  line([0.11, 0.46, -0.09], [-0.21, 0.08, -0.15], pearl, 0.023);
+  line([0.15, -0.17, -0.14], [-0.17, -1.01, -0.20], pearl, 0.016);
+  loft([[0.16, 0.038, 0.035, -0.48, -0.14], [0.20, 0.060, 0.046, -0.48, -0.16],
+    [0.25, 0.047, 0.032, -0.46, -0.17], [0.26, 0.012, 0.015, -0.45, -0.17]], pearl);
+  const hub = [0.19, 1.40, 0.32];
+  line([-0.46, 0.21, -0.13], hub, pearl, 0.018);
+  const rim = (i) => {
+    const a = TAU * i / 20;
+    return [hub[0] + 0.78 * Math.cos(a), hub[1] - 0.21 + 0.31 * Math.sin(a), hub[2] + 0.65 * Math.sin(a)];
+  };
+  for (let i = 0; i < 20; i++) {
+    const ink = i % 2 ? silk : tint;
+    facet(mesh, point, [hub, rim(i), rim(i + 1)], ink, phase);
+    line(hub, rim(i), i % 4 ? ink : pearl, 0.009);
+    line(rim(i), rim(i + 1), pearl, 0.011);
+  }
+
+  // The face wraps around the front of the head and turns with the body.
+  const [u0, v0, u1, v1] = signUV(PORTRAIT_CELL);
+  const head = (t, y) => point([(t - 0.5) * 0.53, y, -0.035 - 0.11 * Math.sin(t * Math.PI)]);
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8, b = (i + 1) / 8;
+    mesh.quad([head(a, 0.435), head(b, 0.435), head(b, 1.04), head(a, 1.04)],
+      [u0 + a * (u1 - u0), v0, u0 + b * (u1 - u0), v1], pearl, 24, phase);
+  }
+}
+
+const SHAPES = { citrus, koi, sakura, host, crane, jellyfish };
 
 // One projection every few storefronts, with the first visible from the entrance.
 export function projectionAt(index) {
-  if (index < 1 || (index - 1) % 3 !== 0) return null;
-  const number = (index - 1) / 3;
+  if (index < 0 || (index > 0 && index % 2 === 0)) return null;
+  const number = Math.ceil(index / 2);
+  const model = PROJECTIONS[number % PROJECTIONS.length];
+  const side = number % 2 ? -1 : 1;
   return {
-    ...PROJECTIONS[number % PROJECTIONS.length],
-    center: [number % 2 ? -0.37 : 0.38, 4.3 + 0.16 * (number % 3), 4.4],
-    side: number % 2 ? -1 : 1,
+    ...model,
+    center: model.name === "host" ? [side * 1.30, 1.23, 4.72] : [side * 0.44, 4.18, 3.95],
+    side,
   };
 }
 
@@ -182,6 +298,12 @@ export function addHologram(solid, effects, projection, walls) {
   const [x, y, z] = center;
   const point = ([dx, dy, dz]) => [x + dx, y + dy, z + dz];
   SHAPES[name](effects, point, tint, phase);
+  if (name === "host") {
+    solid.lathe(x, z, [[0.015, 0.54], [0.06, 0.56], [0.11, 0.50], [0.11, 0]], EMITTER, 1, phase, 32);
+    for (const radius of [0.36, 0.47])
+      solid.lathe(x, z, [[0.112, radius], [0.114, radius + 0.019]], tint, 15, phase, 32);
+    return;
+  }
 
   // The scanning track is tilted in depth, so it remains visible from below.
   const orbit = (u) =>
@@ -204,7 +326,7 @@ export function addHologram(solid, effects, projection, walls) {
       phase,
     );
 
-  const labelTop = name === "sakura" ? -1.02 : -0.57;
+  const labelTop = name === "jellyfish" ? -1.34 : name === "sakura" ? -1.02 : -0.57;
   const labelBottom = labelTop - 0.51;
   effects.quad(
     [

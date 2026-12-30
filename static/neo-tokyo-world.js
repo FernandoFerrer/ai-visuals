@@ -6,30 +6,45 @@ import { makeSignAtlas } from "./neo-tokyo-signs.js";
 export const PALETTES = [
   {
     name: "Midnight Drive",
-    colors: ["#080C24", "#182E81", "#0088CB", "#00E5D8", "#B454E8"],
+    colors: ["#080C24", "#182E81", "#0088CB", "#00E5D8", "#B454E8", "#FFB373"],
   },
   {
     name: "Electric Sakura",
-    colors: ["#190B26", "#812275", "#FF349A", "#FF86CE", "#7858FF"],
+    colors: ["#190B26", "#812275", "#FF349A", "#FF86CE", "#7858FF", "#FF76B2"],
   },
   {
     name: "Tokyo Noir",
-    colors: ["#101820", "#63312B", "#D14632", "#FFAA51", "#FFE0A0"],
+    colors: ["#101820", "#63312B", "#D14632", "#FFAA51", "#FFE0A0", "#FF893E"],
   },
   {
     name: "Digital Rain",
-    colors: ["#071B19", "#004B45", "#009D80", "#00FFAA", "#B0FFDE"],
+    colors: ["#071B19", "#004B45", "#009D80", "#00FFAA", "#B0FFDE", "#76FFD1"],
   },
 ];
 
 const SECTION_COUNT = 15;
 const STRIDE = 10;
+export const BEAT_WAVE_SECONDS = 1.08;
 const rgb = (hex) =>
   [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+const paletteRGB = PALETTES.map(({ colors }) => colors.map(rgb));
 
 const STREET_BEND = `
 float streetCenter(float z) {
   return 1.55 * (1. - cos(z * .094)) + .31 * sin(z * .21);
+}
+`;
+
+const BEAT_WAVES = `
+uniform vec4 uWaveDistance;
+uniform vec4 uWaveStrength;
+float beatWave(float depth) {
+  if (dot(uWaveStrength, vec4(1.)) < .001) return 0.;
+  vec4 delta = vec4(depth) - uWaveDistance;
+  vec4 tail = smoothstep(vec4(-4.3), vec4(-.30), delta);
+  vec4 front = 1. - smoothstep(vec4(.24), vec4(1.65), delta);
+  vec4 pulses = uWaveStrength * tail * front;
+  return max(max(pulses.x, pulses.y), max(pulses.z, pulses.w));
 }
 `;
 
@@ -46,8 +61,9 @@ uniform float uMirror;
 uniform float uTime;
 uniform float uTravel;
 uniform float uStreet;
-uniform vec3 uHologram;
+uniform vec4 uHologram; // center and animation style
 uniform float uHologramMotion;
+uniform float uBeat;
 varying vec2 vUv;
 varying vec3 vColor;
 varying vec3 vPosition;
@@ -55,21 +71,31 @@ varying float vKind;
 varying float vSeed;
 varying float vDepth;
 ${STREET_BEND}
+${BEAT_WAVES}
 void main() {
   vec3 p = aPosition;
-  if (aKind > 10.5 && aKind < 13.5) {
+  if ((aKind > 10.5 && aKind < 13.5) || aKind > 22.5) {
     float time = uTime * uHologramMotion;
     float phase = time * .55 + aSeed * 4.1;
-    if (aKind < 12.5) {
-      float yaw = sin(phase) * .63;
-      vec2 relative = p.xz - uHologram.xz;
-      p.xz = mat2(cos(yaw), sin(yaw), -sin(yaw), cos(yaw)) * relative + uHologram.xz;
+    float wave = beatWave(uHologram.z + uOffset);
+    bool grounded = uHologram.w == 1.;
+    float bounce = uHologramMotion * (.67 * uBeat + .68 * wave);
+    vec3 local = p - uHologram.xyz;
+    if (uHologram.w == 2. && local.y < .13)
+      local.x += .13 * sin(phase * 2.9 + local.y * 3.8) * (.13 - local.y) * uHologramMotion;
+    if (uHologram.w == 3. && local.y > .31)
+      local.y += .14 * sin(phase * 2.) * abs(local.z) * uHologramMotion;
+    local *= 1. + (grounded ? .018 : .17) * bounce;
+    if (aKind != 13.) {
+      float yaw = grounded ? -.23 + sin(phase) * .10 : sin(phase) * .63;
+      local.xz = mat2(cos(yaw), sin(yaw), -sin(yaw), cos(yaw)) * local.xz;
     }
-    p.y += .14 * sin(phase + .63);
+    p = uHologram.xyz + local;
+    p.y += (grounded ? .023 : .14) * (sin(phase + .63) + bounce);
   }
   p.z += uOffset;
   if (aKind > 6.5 && aKind < 7.5) {
-    p.x += sin(uTime * .26 + p.y * 1.8 + aSeed * 20.) * .16 * p.y;
+    p.x += sin(uTime * .49 + aUv.y * 4.1 + aSeed * 20.) * .14 * aUv.y;
   }
   vPosition = p;
   p.x += uStreet * (streetCenter(uTravel + p.z) - streetCenter(uTravel));
@@ -98,9 +124,11 @@ const FRAGMENT = `
 precision highp float;
 uniform sampler2D uFacade;
 uniform sampler2D uSigns;
+uniform sampler2D uMaterials;
 uniform vec3 uA;
 uniform vec3 uB;
 uniform vec3 uC;
+uniform vec3 uShopLight;
 uniform vec3 uFog;
 uniform vec4 uAudio;
 uniform float uTime;
@@ -113,6 +141,7 @@ uniform vec3 uLeftLamp;
 uniform vec3 uRightLamp;
 uniform vec3 uLeftTint;
 uniform vec3 uRightTint;
+uniform vec4 uHologram;
 uniform float uHologramMotion;
 varying vec2 vUv;
 varying vec3 vColor;
@@ -121,6 +150,11 @@ varying float vKind;
 varying float vSeed;
 varying float vDepth;
 ${NOISE}
+${BEAT_WAVES}
+vec3 material(vec2 quadrant, vec2 uv) {
+  return texture2D(uMaterials, quadrant * .5 + .002 + clamp(uv, 0., 1.) * .496).rgb;
+}
+
 float windowArea(vec2 uv, vec2 lower, vec2 upper) {
   vec2 low = smoothstep(lower - .012, lower + .012, uv);
   vec2 high = 1. - smoothstep(upper - .012, upper + .012, uv);
@@ -146,33 +180,44 @@ float windowMask(vec2 uv) {
     windowArea(p, vec2(.232, .715), vec2(.578, .840)));
 }
 
-vec4 projectionLight() {
+vec4 projectionLight(float wave) {
   float phase = uTime * uHologramMotion;
   float scan = .5 + .5 * sin(vPosition.y * 102. - phase * 7.);
   float sweep = pow(.5 + .5 * sin(vPosition.y * 5.2 - phase * 1.7), 6.);
   float presence = exp(-max(vDepth - 8., 0.) * .021);
-  float music = clamp(.72 * uAudio.z + .55 * uBeat, 0., 1.);
-  vec3 tint = mix(vColor, vec3(1., .96, .91), .13 + .21 * music);
+  float music = clamp(.67 * uAudio.z + .84 * uBeat + .76 * wave, 0., 1.);
+  vec3 tint = mix(vColor, vSeed < .5 ? uA : uB, .22);
+  tint = mix(tint, vec3(.91, 1., 1.), .13 * music);
   float alpha;
-  if (vKind < 11.5) {
-    alpha = .12 + .10 * scan + .15 * sweep + .11 * music;
+  if (vKind > 23.5) {
+    vec4 portrait = texture2D(uSigns, vUv);
+    vec3 face = portrait.rgb * (.98 + .08 * scan + .15 * music) + .043 * tint;
+    return vec4(face, portrait.a * (.93 + .04 * scan) * presence);
+  } else if (vKind > 22.5) {
+    vec3 silk = material(vec2(1., 0.), vec2(fract(vUv.x * 2. + .17), vUv.y));
+    float thread = smoothstep(.12, .76, max(silk.r, silk.g));
+    tint = mix(tint * .43, mix(vec3(.69, 1., 1.), vec3(1., .48, .67), silk.r * .56), thread);
+    alpha = .63 + .09 * scan + .11 * sweep + .09 * music;
+  } else if (vKind < 11.5) {
+    alpha = (uHologram.w == 0. || uHologram.w == 2. ? .16 : .40) + .10 * scan + .16 * sweep + .22 * music;
   } else if (vKind < 12.5) {
-    alpha = .62 + .18 * scan + .14 * sweep + .12 * music;
+    alpha = .56 + .15 * scan + .14 * sweep + .29 * music;
   } else if (vKind < 13.5) {
     vec4 ink = texture2D(uSigns, vUv);
-    alpha = ink.a * ink.r * (.79 + .18 * scan + .11 * music);
+    alpha = ink.a * ink.r * (.70 + .15 * scan + .34 * music);
   } else {
     float halo = pow(sin(vUv.x * 3.14159), 2.);
     alpha = halo * smoothstep(0., .13, vUv.y) * (1. - smoothstep(.60, 1., vUv.y))
-      * (.07 + .05 * sweep + .05 * music);
+      * (.06 + .05 * sweep + .16 * music);
   }
-  return vec4(min(vec3(1.), tint * (.84 + .25 * sweep + .26 * music)),
+  return vec4(min(vec3(1.), tint * (.83 + .21 * sweep + .43 * music)),
     min(.97, alpha) * presence);
 }
 
 void main() {
-  if (vKind > 10.5 && vKind < 14.5) {
-    gl_FragColor = projectionLight();
+  float wave = beatWave(vDepth);
+  if ((vKind > 10.5 && vKind < 14.5) || vKind > 22.5) {
+    gl_FragColor = projectionLight(wave);
     return;
   }
   if (vKind > 8.5 && vKind < 9.5) {
@@ -184,10 +229,12 @@ void main() {
   bool cool = vSeed < .34;
   vec3 baseNeon = cool ? uA : vSeed < .70 ? uB : uC;
   vec3 accent = cool ? uB : uA;
-  float colorShift = clamp(.43 * uAudio.y + .58 * uAudio.z + .42 * uBeat, 0., .84);
+  float colorShift = clamp(.40 * uAudio.y + .44 * uAudio.z + .56 * uBeat + .75 * wave, 0., 1.);
   vec3 neon = mix(baseNeon, accent, colorShift);
-  float warmPulse = clamp(.61 * uAudio.x + .68 * uBeat + .21 * uAudio.w, 0., 1.);
-  float glassPulse = clamp(.32 * uAudio.y + .66 * uAudio.z + .47 * uBeat, 0., 1.);
+  vec3 phosphor = mix(vColor, neon, .72);
+  vec3 lantern = mix(vColor, uShopLight * max(vColor.r, max(vColor.g, vColor.b)), .53);
+  float warmPulse = clamp(.83 * uAudio.x + .85 * uBeat + .73 * wave, 0., 1.);
+  float glassPulse = clamp(.55 * uAudio.y + .81 * uAudio.z + .49 * uBeat + .72 * wave, 0., 1.);
   vec3 c;
   float alpha = 1.;
   if (vKind < .5) {
@@ -196,9 +243,9 @@ void main() {
     float warm = window * smoothstep(.055, .27, surface.r - surface.b) * smoothstep(.23, .72, surface.r);
     float glass = window * smoothstep(.03, .26, surface.b - surface.r) * smoothstep(.20, .79, max(surface.b, surface.g));
     c = surface * vColor;
-    vec3 pane = c * (.65 + .52 * warmPulse) + (1. - c) * vec3(.29, .25, .16) * warmPulse;
+    vec3 pane = mix(c, c.r * uShopLight, .69) * (.72 + .72 * warmPulse) + uShopLight * .12 * warmPulse;
     c = mix(c, pane, warm);
-    c = mix(c, neon * (.41 + .54 * glassPulse) + surface * .27, .57 * glass);
+    c = mix(c, neon * (.40 + .69 * glassPulse) + surface * .22, .72 * glass);
   } else if (vKind < 1.5) {
     float grain = noise(vec2(vPosition.z + uTravel, vPosition.y) * vec2(12., 39.) + vPosition.x * 17.);
     c = vColor * (.73 + grain * .39);
@@ -206,10 +253,9 @@ void main() {
     vec4 plate = texture2D(uSigns, vUv);
     if (plate.a < .46) discard;
     float ink = plate.r;
-    float energy = .79 + .50 * uAudio.y + .48 * uAudio.z + .49 * uBeat;
-    vec3 phosphor = mix(vColor, neon, .21 + .36 * colorShift);
+    float energy = .72 + .60 * uAudio.y + .39 * uAudio.z + 1.04 * uBeat + .95 * wave;
     c = vec3(.010, .013, .018) + phosphor * ink * energy;
-    c += vec3(.87, .91, 1.) * smoothstep(.65, 1., ink) * (.068 + .17 * glassPulse);
+    c += vec3(.87, .91, 1.) * smoothstep(.65, 1., ink) * (.065 + .18 * glassPulse);
     if (vKind > 5.5) {
       // Break up a few rows of the digital display on strong percussion.
       float row = floor(vUv.y * 112.);
@@ -223,22 +269,27 @@ void main() {
     float rib = .90 + .10 * pow(.5 + .5 * sin(vUv.y * 112.), 3.);
     float edge = smoothstep(0., .13, vUv.y) * smoothstep(0., .13, 1. - vUv.y);
     float paper = noise(vUv * vec2(85., 144.));
-    float lit = clamp(.23 + .66 * warmPulse + .04 * sin(uTime * 1.3 + vSeed * 12.), 0., 1.);
-    c = mix(vColor * .71, mix(vColor * 1.27, vec3(1., .92, .78), .26), lit);
+    c = lantern * (.75 + .89 * warmPulse) + vec3(1., .63, .30) * (.035 + .22 * warmPulse);
     c *= rib * (.45 + .55 * edge) * (.93 + .14 * paper);
   } else if (vKind < 4.5) {
-    float wave = .5 + .5 * sin((vPosition.z + uTravel) * 4.1 - uTime * (1.8 + uAudio.w * 1.4));
-    float dye = max(vColor.r, max(vColor.g, vColor.b)) - min(vColor.r, min(vColor.g, vColor.b));
-    c = mix(neon, vColor, dye) * (.34 + .18 * wave + uBeat * (.42 + .83 * wave) + .42 * uAudio.y);
+    float streetZ = vPosition.z + uTravel;
+    float segment = floor(mod(streetZ, 6.) * 3.);
+    float reach = abs((segment + .5) / 9. - 1.);
+    float drive = clamp((cool ? uAudio.z : uAudio.y) + .62 * uBeat + .86 * wave, 0., 1.);
+    float meter = smoothstep(reach - .10, reach + .06, drive) * drive;
+    float gap = smoothstep(.015, .09, fract(streetZ * 3.));
+    c = phosphor * (.23 + gap * (.17 + 1.75 * meter + .48 * wave));
   } else if (vKind < 5.5) {
     float shadow = .66 + .18 * noise(vUv * vec2(7., 17.));
     c = mix(vColor * .70, vec3(.93, .66, .35), warmPulse * .58) * shadow;
   } else if (vKind < 7.5) {
     vec2 uv = vUv;
-    float plume = exp(-pow((uv.x - .5 + .10 * sin(uv.y * 6. - uTime * .3)) * 3.7, 2.));
-    float detail = fbm(uv * vec2(5., 7.) - vec2(uTime * .1, uTime * .22));
-    alpha = plume * detail * sin(uv.y * 3.14159) * (.06 + uAtmosphere * (.24 + uAudio.w * .30));
-    c = mix(vec3(.37, .39, .42), neon * .42, .20);
+    float width = .13 + .22 * uv.y;
+    float curl = .09 * sin(uv.y * 9. - uTime * .85) * uv.y;
+    float plume = 1. - smoothstep(.02, width, abs(uv.x - .5 + curl));
+    float detail = fbm(uv * vec2(4., 7.) - vec2(uTime * .17, uTime * .56));
+    alpha = plume * detail * sin(uv.y * 3.14159) * uAtmosphere * (.74 + .71 * warmPulse);
+    c = mix(vColor, neon, .16) * (.69 + .33 * warmPulse);
     if (alpha < .008) discard;
   } else if (vKind < 8.5) {
     float vein = 1. - smoothstep(.013, .097, abs(vUv.x - .5));
@@ -251,23 +302,56 @@ void main() {
     c = vColor * (.78 + .23 * grain) + vec3(.21, .15, .12) * sheen * (.21 + .26 * warmPulse);
   } else if (vKind < 15.5) {
     float glass = .62 + .38 * pow(abs(sin(vUv.x * 3.14159)), .65);
-    c = vColor * (.66 + .44 * glassPulse) * glass;
-  } else {
+    c = vColor * (.59 + .80 * glassPulse) * glass;
+  } else if (vKind < 16.5) {
     vec2 inset = min(vUv, 1. - vUv);
     float pane = smoothstep(.030, .067, min(inset.x, inset.y));
     float mullion = smoothstep(.015, .034, abs(vUv.y - .51));
-    c = mix(vec3(.073, .045, .023), vColor * (.67 + .53 * warmPulse), pane * mullion);
+    c = mix(vec3(.073, .045, .023), lantern * (.60 + 1.07 * warmPulse), pane * mullion);
+  } else if (vKind < 17.5) {
+    float hoodLight = exp(-2. * abs(vUv.x - .26)) * (.68 + .64 * vUv.y);
+    c = material(vec2(0., 1.), vUv) * (.76 + hoodLight * (.60 + .75 * warmPulse));
+    c += uShopLight * .15 * hoodLight * (.37 + .68 * warmPulse);
+  } else if (vKind < 20.5) {
+    if (uAtmosphere < .001 || vDepth > 51.) discard;
+    bool lowMist = vKind > 19.5;
+    bool paper = vKind < 18.5;
+    vec2 p = vUv * 2. - 1.;
+    float drift = uTime * uHologramMotion;
+    vec2 sampleAt = vec2(vPosition.x * 1.23 + (vPosition.z + uTravel) * .59,
+                         vPosition.y * (lowMist ? 2.8 : 1.7)) + vSeed * 16.;
+    float cloud = fbm(sampleAt + vec2(-.18, -.09) * drift);
+    p.y += (cloud - .5) * (lowMist ? .96 : .47);
+    float density = (1. - smoothstep(.09, 1., dot(p, p))) * smoothstep(.16, .78, cloud);
+    density *= smoothstep(0., .20, 1. - abs(2. * vUv.y - 1.));
+    float pulse = paper ? warmPulse : glassPulse;
+    vec3 source = paper ? lantern : phosphor;
+    vec3 scattered = mix(source, lowMist ? uB : vec3(.87, .92, 1.), lowMist ? .28 : .13);
+    c = scattered * (.69 + .44 * pulse);
+    alpha = density * uAtmosphere * (lowMist ? .52 : .44) * (1. + 1.23 * pulse + .46 * wave);
+    alpha *= smoothstep(.15, 1.4, vDepth) * (1. - smoothstep(25., 51., vDepth));
+    gl_FragColor = vec4(c, min(.66, alpha));
+    return;
+  } else if (vKind < 21.5) {
+    vec2 grain = fract(vec2((vPosition.z + uTravel) * .32 + vPosition.x * .21,
+                             vPosition.y * .73 + vPosition.x * .38));
+    c = material(vec2(1., 1.), grain) * (.45 + vColor * 1.04);
+  } else {
+    vec3 brushed = material(vec2(0.), vec2(fract(vUv.x + .21), vUv.y));
+    c = brushed * (.58 + vColor * .72 + .26 * warmPulse);
+    c += brushed.b * brushed.b * mix(vec3(.19, .15, .12), neon, .48) * (.55 + glassPulse);
   }
-  if (vKind < 1.5 || (vKind > 7.5 && vKind < 10.5)) {
+  if (vKind < 1.5 || (vKind > 7.5 && vKind < 10.5) || vKind > 20.5) {
     bool left = vPosition.x < 0.;
     vec3 lightVector = vPosition - (left ? uLeftLamp : uRightLamp);
     vec3 lampTint = left ? uLeftTint : uRightTint;
     float falloff = 1. / (1. + 2.9 * dot(lightVector, lightVector));
     float surface = .26 + max(c.r, max(c.g, c.b));
-    c += surface * falloff * (.18 + .40 * warmPulse) * lampTint * .78;
-    c += .038 * surface * exp(-abs(lightVector.y - .96) - abs(lightVector.z * .62)) * neon * (1. + glassPulse);
+    c += surface * falloff * (.18 + .60 * warmPulse) * lampTint * .78;
+    float spill = exp(-abs(lightVector.y - .96) - abs(lightVector.z * .56));
+    c += (.038 + .24 * wave) * surface * spill * neon * (1. + glassPulse);
   }
-  float fog = 1. - exp(-max(vDepth - 5., 0.) * (.019 + .014 * uAtmosphere + .012 * uAudio.w));
+  float fog = 1. - exp(-max(vDepth - 4., 0.) * (.010 + .040 * uAtmosphere));
   c = mix(c, uFog, min(.94, fog));
   gl_FragColor = vec4(c, alpha);
 }`;
@@ -283,6 +367,9 @@ precision mediump float;
 uniform sampler2D uImage;
 uniform vec2 uResolution;
 uniform float uMirror;
+uniform vec3 uA;
+uniform vec3 uFog;
+uniform float uAtmosphere;
 varying vec2 vUv;
 void main() {
   vec2 uv = vUv;
@@ -291,7 +378,8 @@ void main() {
   uv.y = (uv.y - .5) * min(1., 1.5 / aspect) + .5;
   if (uMirror < 0.) uv.y = 1. - uv.y;
   vec3 c = texture2D(uImage, uv).rgb;
-  gl_FragColor = vec4(c * .78, 1.);
+  c *= mix(vec3(1.), .54 + .91 * uA, .40);
+  gl_FragColor = vec4(c * .79 + uFog * uAtmosphere * .41, 1.);
 }`;
 
 const GROUND_FRAGMENT = `
@@ -302,11 +390,17 @@ uniform float uTime;
 uniform float uAtmosphere;
 uniform float uTravel;
 uniform vec3 uFog;
+uniform vec3 uA;
+uniform vec3 uB;
+uniform vec4 uAudio;
+uniform float uBeat;
 varying vec3 vPosition;
 varying float vDepth;
 ${NOISE}
 ${STREET_BEND}
+${BEAT_WAVES}
 void main() {
+  float wave = beatWave(vDepth);
   vec2 p = vPosition.xz + vec2(0., uTravel);
   p.x -= streetCenter(p.y) - streetCenter(uTravel);
   float row = floor(p.y / .43);
@@ -319,7 +413,7 @@ void main() {
   float ripple = sin(p.y * 86. + sin(p.x * 14.) * 2. + uTime * 1.3);
   vec2 uv = gl_FragCoord.xy / uResolution;
   vec2 warp = vec2((noise(p * vec2(18., 117.)) - .5) * (.014 - .008 * puddle),
-                  ripple * .0015 + (noise(p * 39.) - .5) * .004);
+                  ripple * (.0015 + .0042 * wave) + (noise(p * 39.) - .5) * .004);
   vec3 reflection = texture2D(uReflection, clamp(uv + warp, .001, .999)).rgb * .42;
   reflection += texture2D(uReflection, clamp(uv + warp + vec2(.0018, .001), .001, .999)).rgb * .29;
   reflection += texture2D(uReflection, clamp(uv + warp - vec2(.0018, .001), .001, .999)).rgb * .29;
@@ -327,7 +421,12 @@ void main() {
   vec3 base = mix(vec3(.043, .049, .053), vec3(.069, .065, .061), curb);
   base *= (.53 + grain * .21 + aggregate * .25) * (.47 + .53 * grout);
   float sheen = (.39 + .55 * puddle + .07 * grain) * (.76 + .24 * grout) * (1. - .31 * curb);
-  vec3 c = base + reflection * sheen;
+  float downbeat = (.66 * uBeat + .43 * uAudio.x) * exp(-max(vDepth - 2., 0.) * .12);
+  vec3 c = base + reflection * sheen * (1. + .98 * wave + .48 * downbeat);
+  // The passing light catches the puddles and breaks up along the stone joints.
+  vec3 spill = mix(uA, uB, smoothstep(-1.65, 1.65, p.x));
+  float wetStone = (.33 + .47 * puddle + .20 * grain) * (.32 + .68 * grout);
+  c += spill * (1.05 * wave + .46 * downbeat) * wetStone * (.39 - .16 * curb);
   float grate = (1. - smoothstep(.057, .066, abs(abs(p.x) - 1.97))) * step(.67, fract(p.y / 2.8));
   c *= 1. - grate * (.38 + .43 * step(.42, fract(p.y * 21.)));
   vec2 lid = vec2(p.x - .64, mod(p.y + 1.4, 17.6) - 8.8);
@@ -336,18 +435,45 @@ void main() {
   float rim = smoothstep(.280, .287, radius) * (1. - smoothstep(.300, .308, radius));
   float ridges = smoothstep(.2, .7, sin(lid.x * 110.) * sin(lid.y * 110.));
   c = mix(c, c * (.46 + .25 * ridges) + (.024 + rim * .041), iron);
-  float fog = 1. - exp(-max(vDepth - 6., 0.) * (.025 + .012 * uAtmosphere));
+  float fog = 1. - exp(-max(vDepth - 6., 0.) * (.013 + .038 * uAtmosphere));
   c = mix(c, uFog, min(.95, fog));
+  gl_FragColor = vec4(c, 1.);
+}`;
+
+const BLOOM_FRAGMENT = `
+precision mediump float;
+uniform sampler2D uScene;
+uniform vec2 uStep;
+uniform float uExtract;
+varying vec2 vUv;
+vec3 bright(vec2 uv) {
+  vec3 c = texture2D(uScene, uv).rgb;
+  return c * smoothstep(.49, .96, max(c.r, max(c.g, c.b)));
+}
+void main() {
+  vec3 c;
+  if (uExtract > .5) {
+    c = .25 * (bright(vUv + uStep) + bright(vUv - uStep)
+            + bright(vUv + vec2(uStep.x, -uStep.y)) + bright(vUv + vec2(-uStep.x, uStep.y)));
+  } else {
+    c = texture2D(uScene, vUv).rgb * .227027;
+    c += (texture2D(uScene, vUv + 1.384615 * uStep).rgb
+        + texture2D(uScene, vUv - 1.384615 * uStep).rgb) * .316216;
+    c += (texture2D(uScene, vUv + 3.230769 * uStep).rgb
+        + texture2D(uScene, vUv - 3.230769 * uStep).rgb) * .070270;
+  }
   gl_FragColor = vec4(c, 1.);
 }`;
 
 const POST_FRAGMENT = `
 precision highp float;
 uniform sampler2D uScene;
+uniform sampler2D uBloom;
 uniform vec2 uResolution;
 uniform float uTime;
 uniform float uAtmosphere;
 uniform float uEnergy;
+uniform float uBeat;
 varying vec2 vUv;
 ${NOISE}
 float luma(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
@@ -369,15 +495,8 @@ vec3 sceneColor(vec2 uv) {
 
 void main() {
   vec3 c = sceneColor(vUv);
-  // Small bright-pass bloom, with a fixed tap count at every display size.
-  vec3 glow = vec3(0.);
-  for (int i = 0; i < 12; i++) {
-    float angle = float(i) * 2.399963;
-    vec2 delta = vec2(cos(angle), sin(angle)) * (4. + float(i) * 1.5) / uResolution;
-    vec3 tap = texture2D(uScene, vUv + delta).rgb;
-    glow += max(tap - .53, 0.);
-  }
-  c += glow * (.090 + .041 * uEnergy);
+  vec3 glow = texture2D(uBloom, vUv).rgb;
+  c += glow * (1. - .69 * c) * (.36 + .14 * uEnergy + .37 * uBeat);
   // Fine screen-space rain, not large bright streaks that obscure the street.
   vec2 p = vUv * vec2(uResolution.x * .30, uResolution.y * .14);
   p.x += vUv.y * 12.;
@@ -385,9 +504,8 @@ void main() {
   float speed = .8 + hash(vec2(column, 17.)) * .7;
   float rain = pow(max(0., 1. - abs(fract(p.x) - .5) * 2.), 12.);
   rain *= pow(max(0., sin(p.y * .72 + uTime * 13. * speed + hash(vec2(column, 3.)) * 99.)), 30.);
-  c += vec3(.18, .24, .28) * rain * uAtmosphere * .24;
-  float mist = fbm(vUv * vec2(7., 4.) + vec2(uTime * .018, 0.));
-  c += vec3(.034, .047, .058) * mist * uAtmosphere * (.5 + .5 * uEnergy) * (1. - vUv.y);
+  c += vec3(.18, .24, .28) * rain * uAtmosphere * .39;
+  c = min(c, .80) + .20 * (1. - exp(-5. * max(c - .80, 0.)));
   float vignette = smoothstep(.25, .92, length((vUv - .5) * vec2(1., .8)));
   c *= 1. - .23 * vignette;
   c += (hash(gl_FragCoord.xy + mod(floor(uTime * 12.), 200.)) - .5) / 255.;
@@ -422,12 +540,12 @@ function program(gl, vertex, fragment) {
   }
 }
 
-function loadImage(name) {
+function loadImage(filename) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error(`Could not load Neo Tokyo ${name}.`));
-    img.src = new URL(`./neo-tokyo/${name}.png`, import.meta.url).href;
+    img.onerror = () => reject(new Error(`Could not load Neo Tokyo ${filename}.`));
+    img.src = new URL(`./neo-tokyo/${filename}`, import.meta.url).href;
   });
 }
 
@@ -449,24 +567,30 @@ export class NeoTokyoWorld {
     this.programs = [];
     this.targets = [];
     this.sections = [];
-    this.palette = PALETTES[0].colors.map(rgb);
+    this.waveDistance = new Float32Array(4);
+    this.waveStrength = new Float32Array(4);
+    this.setPalette(0);
     this.disposed = false;
   }
 
   async load() {
-    const [facades, skyline] = await Promise.all([
-      loadImage("facades-v2"),
-      loadImage("skyline"),
+    const [facades, skyline, materials, portrait] = await Promise.all([
+      loadImage("facades-v2.png"),
+      loadImage("skyline.png"),
+      loadImage("shop-materials.webp"),
+      loadImage("parasol-host.webp"),
     ]);
     if (this.disposed) return;
     const gl = this.gl;
     this.sceneProgram = this.makeProgram(VERTEX, FRAGMENT);
     this.skyProgram = this.makeProgram(FULLSCREEN_VERTEX, SKY_FRAGMENT);
     this.groundProgram = this.makeProgram(VERTEX, GROUND_FRAGMENT);
+    this.bloomProgram = this.makeProgram(FULLSCREEN_VERTEX, BLOOM_FRAGMENT);
     this.postProgram = this.makeProgram(FULLSCREEN_VERTEX, POST_FRAGMENT);
     this.facade = this.texture(facades);
     this.skyline = this.texture(skyline);
-    this.signs = this.texture(makeSignAtlas());
+    this.materials = this.texture(materials);
+    this.signs = this.texture(makeSignAtlas(portrait));
     this.fullscreen = this.buffer(
       new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
     );
@@ -518,17 +642,24 @@ export class NeoTokyoWorld {
       "uRightTint",
       "uHologram",
       "uHologramMotion",
+      "uWaveDistance",
+      "uWaveStrength",
       "uA",
       "uB",
       "uC",
+      "uShopLight",
       "uFog",
       "uAudio",
       "uFacade",
+      "uMaterials",
       "uSigns",
       "uImage",
       "uResolution",
       "uReflection",
       "uScene",
+      "uBloom",
+      "uStep",
+      "uExtract",
       "uEnergy",
     ])
       result.uniforms[name] = gl.getUniformLocation(result.program, name);
@@ -590,11 +721,11 @@ export class NeoTokyoWorld {
     return texture;
   }
 
-  target(width, height) {
+  target(width, height, withDepth = true) {
     const gl = this.gl,
       texture = gl.createTexture(),
       framebuffer = gl.createFramebuffer(),
-      depth = gl.createRenderbuffer();
+      depth = withDepth ? gl.createRenderbuffer() : null;
     const result = { texture, framebuffer, depth, width, height };
     this.targets.push(result);
     gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -621,19 +752,11 @@ export class NeoTokyoWorld {
       texture,
       0,
     );
-    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-    gl.renderbufferStorage(
-      gl.RENDERBUFFER,
-      gl.DEPTH_COMPONENT16,
-      width,
-      height,
-    );
-    gl.framebufferRenderbuffer(
-      gl.FRAMEBUFFER,
-      gl.DEPTH_ATTACHMENT,
-      gl.RENDERBUFFER,
-      depth,
-    );
+    if (depth) {
+      gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, width, height);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    }
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
       throw new Error("Could not allocate the Neo Tokyo reflection buffer.");
     return result;
@@ -674,9 +797,12 @@ export class NeoTokyoWorld {
       Math.max(1, Math.round(width * 0.55)),
       Math.max(1, Math.round(height * 0.55)),
     );
+    const blurWidth = Math.ceil(width / 5), blurHeight = Math.ceil(height / 5);
+    this.bloom = this.target(blurWidth, blurHeight, false);
+    this.blur = this.target(blurWidth, blurHeight, false);
     const near = 0.08,
       far = 120,
-      f = 1 / Math.tan(Math.PI / 6);
+      f = Math.min(1 / Math.tan(Math.PI / 6), 1.24 * w / h);
     this.projection = new Float32Array([
       f / (w / h),
       0,
@@ -703,6 +829,10 @@ export class NeoTokyoWorld {
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.uniform1i(program.uniforms[name], unit);
+  }
+
+  setPalette(index) {
+    this.palette = paletteRGB[index].map((color) => [...color]);
   }
 
   useGeometry(program, geometry) {
@@ -757,6 +887,10 @@ export class NeoTokyoWorld {
     gl.uniform1f(u.uBeat, audio.beat);
     gl.uniform1f(u.uAtmosphere, atmosphere);
     gl.uniform3fv(u.uFog, this.fog);
+    gl.uniform3fv(u.uA, this.palette[3]);
+    gl.uniform3fv(u.uB, this.palette[4]);
+    gl.uniform4f(u.uWaveDistance, ...this.waveDistance);
+    gl.uniform4f(u.uWaveStrength, ...this.waveStrength);
     gl.uniform4f(u.uAudio, audio.bass, audio.mid, audio.high, audio.energy);
   }
 
@@ -771,24 +905,47 @@ export class NeoTokyoWorld {
   ) {
     if (this.disposed || !this.scene || this.gl.isContextLost()) return;
     const gl = this.gl;
-    const target = PALETTES[paletteIndex].colors;
+    const target = paletteRGB[paletteIndex];
     const blend = 1 - Math.exp(-dt / 1.85);
     let paletteMoving = false;
-    for (let i = 0; i < 5; i++) {
-      const color = rgb(target[i]);
+    for (let i = 0; i < target.length; i++) {
+      const color = target[i];
       for (let j = 0; j < 3; j++) {
         this.palette[i][j] += (color[j] - this.palette[i][j]) * blend;
         if (Math.abs(color[j] - this.palette[i][j]) > 0.002)
           paletteMoving = true;
       }
     }
-    this.fog = this.palette[0].map(
-      (v, i) => v * 0.38 + [0.015, 0.026, 0.038][i],
-    );
     const atmosphere = settings.atmosphere / 100;
+    this.fog = this.palette[1].map(
+      (v, i) => v * (0.19 + 0.27 * atmosphere) + this.palette[0][i] * 0.24 + [0.012, 0.021, 0.027][i],
+    );
+    const lighting = reducedMotion
+      ? { ...audio, beat: audio.beat * 0.30, bass: audio.bass * 0.62, mid: audio.mid * 0.62, high: audio.high * 0.62 }
+      : audio;
+    this.waveStrength.fill(0);
+    if (!reducedMotion) {
+      const waves = audio.waves ?? [];
+      for (
+        let i = 0;
+        i < Math.min(this.waveStrength.length, waves.length);
+        i++
+      ) {
+        const wave = waves[i];
+        const age = time - wave.time;
+        if (age < 0 || age >= BEAT_WAVE_SECONDS) continue;
+        // Start beside the camera, then let the light move on in world space.
+        this.waveDistance[i] = wave.origin - travel + 3.15 + age * 18.5;
+        const fade = 1 - (age / BEAT_WAVE_SECONDS) ** 1.65;
+        this.waveStrength[i] = wave.strength * Math.min(1, age / 0.045) * fade;
+      }
+    }
     const glitch = reducedMotion
       ? 0
-      : Math.max(0, audio.beat - 0.22) * (0.44 + 0.56 * audio.high);
+      : Math.min(
+          0.82,
+          Math.max(0, audio.beat - 0.19) * (0.58 + 0.53 * audio.high),
+        );
     // Each slot is reused in place. Only sections fully behind the camera are rebuilt.
     const first = Math.floor((travel - 3) / SECTION_LENGTH);
     for (const section of this.sections) {
@@ -829,18 +986,21 @@ export class NeoTokyoWorld {
         output.height,
       );
       gl.uniform1f(this.skyProgram.uniforms.uMirror, mirror);
+      gl.uniform3fv(this.skyProgram.uniforms.uA, this.palette[3]);
+      gl.uniform3fv(this.skyProgram.uniforms.uFog, this.fog);
+      gl.uniform1f(this.skyProgram.uniforms.uAtmosphere, atmosphere);
       this.bindTexture(this.skyProgram, "uImage", this.skyline, 0);
       this.full(this.skyProgram);
       gl.enable(gl.DEPTH_TEST);
       const p = this.sceneProgram;
-      this.common(p, mirror, time, travel, audio, atmosphere);
+      this.common(p, mirror, time, travel, lighting, atmosphere);
       gl.uniform1f(p.uniforms.uGlitch, glitch);
       gl.uniform1f(p.uniforms.uHologramMotion, reducedMotion ? 0 : 1);
-      gl.uniform3fv(p.uniforms.uA, this.palette[3]);
-      gl.uniform3fv(p.uniforms.uB, this.palette[4]);
       gl.uniform3fv(p.uniforms.uC, this.palette[2]);
+      gl.uniform3fv(p.uniforms.uShopLight, this.palette[5]);
       this.bindTexture(p, "uFacade", this.facade, 0);
       this.bindTexture(p, "uSigns", this.signs, 1);
+      this.bindTexture(p, "uMaterials", this.materials, 4);
       for (const section of ordered) {
         const offset = section.index * SECTION_LENGTH - travel;
         const [left, right] = section.lamps;
@@ -855,21 +1015,21 @@ export class NeoTokyoWorld {
       }
       if (mirror > 0) {
         const ground = this.groundProgram;
-        this.common(ground, 1, time, travel, audio, atmosphere);
+        this.common(ground, 1, time, travel, lighting, atmosphere);
         gl.uniform1f(ground.uniforms.uOffset, 0);
         gl.uniform2f(ground.uniforms.uResolution, output.width, output.height);
         this.bindTexture(ground, "uReflection", this.reflection.texture, 2);
         // The floor texture travels with the camera while the geometry stays bounded.
         this.useGeometry(ground, this.floor);
       }
-      this.common(p, mirror, time, travel, audio, atmosphere);
+      this.common(p, mirror, time, travel, lighting, atmosphere);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
       for (const section of ordered) {
         if (!section.effects.count) continue;
         if (section.hologram)
-          gl.uniform3fv(p.uniforms.uHologram, section.hologram);
+          gl.uniform4fv(p.uniforms.uHologram, section.hologram);
         gl.uniform1f(
           p.uniforms.uOffset,
           section.index * SECTION_LENGTH - travel,
@@ -878,10 +1038,27 @@ export class NeoTokyoWorld {
       }
       gl.depthMask(true);
     }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
+    // Blur only the extracted lights at one fifth resolution. Thin sign strokes
+    // keep their sharp core while the surrounding mist picks up a continuous halo.
+    const blur = this.bloomProgram;
+    const { width, height } = this.bloom;
+    gl.useProgram(blur.program);
+    gl.viewport(0, 0, width, height);
+    for (const [source, dest, dx, dy, extract] of [
+      [this.scene, this.bloom, .25 / width, .25 / height, 1],
+      [this.bloom, this.blur, 1 / width, 0, 0],
+      [this.blur, this.bloom, 0, 1 / height, 0],
+    ]) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dest.framebuffer);
+      this.bindTexture(blur, "uScene", source.texture, 3);
+      gl.uniform2f(blur.uniforms.uStep, dx, dy);
+      gl.uniform1f(blur.uniforms.uExtract, extract);
+      this.full(blur);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     const post = this.postProgram;
     gl.useProgram(post.program);
     gl.uniform2f(
@@ -892,7 +1069,9 @@ export class NeoTokyoWorld {
     gl.uniform1f(post.uniforms.uTime, time);
     gl.uniform1f(post.uniforms.uAtmosphere, atmosphere);
     gl.uniform1f(post.uniforms.uEnergy, audio.energy);
+    gl.uniform1f(post.uniforms.uBeat, lighting.beat);
     this.bindTexture(post, "uScene", this.scene.texture, 3);
+    this.bindTexture(post, "uBloom", this.bloom.texture, 5);
     this.full(post);
     return paletteMoving;
   }
