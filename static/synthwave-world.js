@@ -1,6 +1,6 @@
 import { ridgeProfile, SpectrumSlope, variation } from "./synthwave-terrain.js";
 
-// The two mountain flanks share 48 logarithmically spaced frequency bands.
+// Both mountain flanks respond to the same 48 logarithmic frequency bands.
 export const BAND_COUNT = 48;
 const CITY_HORIZON = 0.726;
 const TOWERS = [

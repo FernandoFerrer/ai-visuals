@@ -11,7 +11,7 @@ const pauseButton = byId("pause");
 const fullscreenButton = byId("fullscreen");
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const signal = {
-  bands: new Float32Array(BAND_COUNT), bass: 0, mid: 0, high: 0, beat: 0, terrain: .4, pulses: [],
+  bands: new Float32Array(BAND_COUNT), bass: 0, mid: 0, high: 0, beat: 0, terrain: .4, hue: 0, pulses: [],
 };
 const settings = { sensitivity: 1, speed: 1, texture: 55, glitch: 15 };
 let microphone = null;
@@ -123,7 +123,7 @@ async function toggleMicrophone() {
     const analyser = session.context.createAnalyser();
     analyser.fftSize = 4096;
     analyser.minDecibels = -88;
-    analyser.maxDecibels = -36;
+    analyser.maxDecibels = -28;
     analyser.smoothingTimeConstant = .24;
     session.source = session.context.createMediaStreamSource(session.stream);
     session.source.connect(analyser);
@@ -150,7 +150,7 @@ function bandLevel(bins, first, end) {
   }
   // Keep a narrow overtone visible even in the wider logarithmic treble bands.
   const strength = (.86 * peak + .14 * total / (end - first)) / 255;
-  return (Math.max(0, strength - .14) / .86) ** 1.18;
+  return (Math.max(0, strength - .14) / .86) ** 1.05;
 }
 
 function registerLevel(first, end) {
@@ -167,10 +167,12 @@ function updateSignal(dt) {
   const live = microphone?.analyser;
   if (live) live.getByteFrequencyData(microphone.bins);
   const attack = 1 - Math.exp(-dt / .03);
-  const release = 1 - Math.exp(-dt / .16);
+  const release = 1 - Math.exp(-dt / .24);
   const previewKick = Math.exp(-(elapsed % .64) / .115);
   const previewOffbeat = Math.exp(-((elapsed + .32) % .64) / .10);
   let inputPeak = 0;
+  let spectralEnergy = 0;
+  let spectralWeight = 0;
   for (let i = 0; i < BAND_COUNT; i++) {
     let value;
     if (live) {
@@ -186,6 +188,9 @@ function updateSignal(dt) {
     const target = Math.min(1, Math.max(0, value * settings.sensitivity));
     const current = signal.bands[i];
     signal.bands[i] += (target - current) * (target > current ? attack : release);
+    const energy = signal.bands[i] ** 2;
+    spectralEnergy += energy;
+    spectralWeight += energy * i / (BAND_COUNT - 1);
   }
   if (live) {
     const level = microphone.level;
@@ -196,6 +201,9 @@ function updateSignal(dt) {
   signal.bass = registerLevel(0, 12);
   signal.mid = registerLevel(12, 34);
   signal.high = registerLevel(34, BAND_COUNT);
+  // Timbre gently moves the glass between warmer rose and cooler cyan/violet.
+  const hue = spectralEnergy > .015 ? 14 * (1 - 2 * spectralWeight / spectralEnergy) : 0;
+  signal.hue += (hue - signal.hue) * (1 - Math.exp(-dt / 1.15));
   signal.terrain += (signal.bass - signal.terrain) * (1 - Math.exp(-dt / 5.5));
   bassAverage += (signal.bass - bassAverage) * (1 - Math.exp(-dt / .68));
   const attackAboveAverage = Math.max(0, signal.bass - bassAverage - .026);

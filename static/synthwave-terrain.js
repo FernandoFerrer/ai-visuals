@@ -3,12 +3,19 @@ const FRAME_INTERVAL = 1 / 30;
 // Distance from the inner tip, measured in widths of the original ridge art.
 const COLUMN_START = .35;
 const COLUMN_END = .62;
+const SLOPE_EXTENT = 1;
 const clamp = (x) => Math.max(0, Math.min(1, x));
 const mix = (a, b, t) => a + (b - a) * t;
 
 function smooth(start, end, value) {
   const t = clamp((value - start) / (end - start));
   return t * t * (3 - 2 * t);
+}
+
+function columnAmount(x, v) {
+  const inner = 1 - smooth(COLUMN_START, COLUMN_END, x);
+  const foothill = 1 - smooth(.15, .46, v);
+  return Math.max(inner, foothill);
 }
 
 export function ridgeProfile(image) {
@@ -39,7 +46,7 @@ export function variation(seed) {
 // Lay out a single bed of interlocking joints. Depth runs from the vanishing
 // point towards the viewer. Across runs from the road up into the mountain.
 function makeColumns(side, bandCount) {
-  const across = 12, up = 3;
+  const across = 17, up = 3;
   const phase = side < 0 ? 1.35 : 3.8;
   const sites = Array.from({ length: across * up }, (_, i) => ({
     x: i % across + .5 + (Math.floor(i / across) % 2 - .5) * .38 + (variation(i + side * 71) - .5) * .56,
@@ -98,25 +105,29 @@ function makeColumns(side, bandCount) {
       front.push(rim[i]);
     }
     const shade = variation(index + side * 83);
-    const register = clamp((Math.sqrt(center.p) - .08) / .54 + (center.v - .5) * .21);
-    const band = (side < 0 ? .64 * (1 - register) : .36 + .64 * register) * (bandCount - 1);
+    // Continue the inner spectrum in reverse along the foreground shelf, so
+    // the outer terraces follow individual notes throughout the register.
+    const along = (center.x - .025) / .40;
+    const register = clamp(1 - Math.abs(1 - along) + (center.v - .5) * .09);
+    const band = (side < 0 ? 1 - register : register) * (bandCount - 1);
     const jointX = mix(front[0].x, front[front.length - 1].x, .27);
     const joint = front.find(pt => pt.x >= jointX) || front[0];
     return { center, rim, front, shade, band, joint, catchLight: shade < .44 };
-  }).filter(cell => cell.front[0].x < COLUMN_END).sort((a, b) => a.center.depth - b.center.depth);
+  }).filter(cell => cell.front[0].x < SLOPE_EXTENT && cell.rim.some(pt => pt.column > .05))
+    .sort((a, b) => a.center.depth - b.center.depth);
 }
 
 function groundPoint(distance, v, phase) {
   const p = distance ** 1.48;
   const toe = (1 - v) * (.66 * Math.sin(p * 12.5 + phase) + .34 * Math.sin(p * 20.8 - phase));
   const x = p * (.89 + .54 * v + .057 * toe);
-  return { p, v, x, depth: p * (1 - .68 * v - .11 * toe), column: 1 - smooth(COLUMN_START, COLUMN_END, x) };
+  return { p, v, x, depth: p * (1 - .68 * v - .11 * toe), column: columnAmount(x, v) };
 }
 
 function between(a, b, t) {
   const x = mix(a.x, b.x, t);
   return { p: mix(a.p, b.p, t), v: mix(a.v, b.v, t), x,
-    depth: mix(a.depth, b.depth, t), column: 1 - smooth(COLUMN_START, COLUMN_END, x) };
+    depth: mix(a.depth, b.depth, t), column: columnAmount(x, mix(a.v, b.v, t)) };
 }
 
 function localBand(bands, band) {
@@ -156,7 +167,7 @@ export class SpectrumSlope {
     const resized = this.width !== width;
     this.tip = tip;
     this.width = width;
-    this.extent = COLUMN_END * width;
+    this.extent = SLOPE_EXTENT * width;
     this.top = base - mountainHeight * 1.4;
     this.bottom = base + toeDepth * 1.06;
     this.needsRedraw = true;
@@ -177,8 +188,10 @@ export class SpectrumSlope {
         cell.turnLight = turn;
       }
       const scale = mountainHeight * center.p ** .87;
-      cell.rest = scale * (.23 + .66 * center.v + .22 * shade);
-      cell.range = mountainHeight * center.p ** .68 * (.49 + .19 * shade);
+      // The foreground shelf stays low beneath the classic mountain silhouettes.
+      const foreground = smooth(.40, .88, center.x) * (1 - smooth(.21, .5, center.v));
+      cell.rest = scale * (.23 + .66 * center.v + .22 * shade) * (1 - .48 * foreground);
+      cell.range = mountainHeight * center.p ** .68 * (.68 + .23 * shade) * (1 - .72 * foreground);
       cell.bevel = width * center.p ** .86 * (.009 + .006 * shade) * center.column;
       for (const pt of cell.rim) {
         const u = 1 - clamp(pt.x);
@@ -204,7 +217,7 @@ export class SpectrumSlope {
     const { rim, front, shade, center, bevel } = cell;
     const level = localBand(signal.bands, cell.band);
     const pulse = pulseAt(center.p, signal.pulses);
-    const energy = clamp(.92 * level + .16 * signal.bass + .08 * signal.mid + .22 * signal.beat + .22 * pulse);
+    const energy = clamp(.90 * level ** .87 + .16 * signal.bass + .09 * signal.mid + .24 * signal.beat + .28 * pulse);
     const lift = cell.range * energy;
     let crest = Infinity, foot = -Infinity, capEnd = -Infinity;
     for (const pt of rim) {
@@ -215,19 +228,21 @@ export class SpectrumSlope {
     }
 
     const light = energy * center.column, glass = center.column;
+    const opacity = .20 + .80 * glass;
+    const hueShift = signal.hue || 0;
     const inner = front[0].screenX, outer = front[front.length - 1].screenX;
     const cool = (1 - smooth(.12, .48, center.v)) * (.44 + .40 * shade) * glass;
-    const hue = 263 + 54 * glass + shade * 8 - 117 * cool;
+    const hue = 263 + 54 * glass + shade * 8 - 117 * cool + hueShift;
     const wall = new Path2D();
     for (const pt of front) wall.lineTo(pt.screenX, pt.top + bevel);
     for (let i = front.length - 1; i >= 0; i--) wall.lineTo(front[i].screenX, front[i].ground);
     wall.closePath();
 
     const body = ctx.createLinearGradient(0, crest, 0, Math.max(crest + 1, foot));
-    body.addColorStop(0, `hsl(${hue - 4} 73% ${36 + light * 18}% / .84)`);
-    body.addColorStop(.14, `hsl(${279 - 57 * cool} 68% ${20 + light * 13}% / .82)`);
-    body.addColorStop(.59, `hsl(${248 - 21 * cool} 59% ${13 + light * 8}% / .76)`);
-    body.addColorStop(1, `hsl(${216 + 20 * shade - 24 * cool} 71% ${25 + light * 14}% / .86)`);
+    body.addColorStop(0, `hsl(${hue - 4} 73% ${36 + light * 18}% / ${.84 * opacity})`);
+    body.addColorStop(.14, `hsl(${279 - 57 * cool + hueShift} 68% ${20 + light * 13}% / ${.82 * opacity})`);
+    body.addColorStop(.59, `hsl(${248 - 21 * cool + hueShift * .7} 59% ${13 + light * 8}% / ${.76 * opacity})`);
+    body.addColorStop(1, `hsl(${216 + 20 * shade - 24 * cool + hueShift * .7} 71% ${25 + light * 14}% / ${.86 * opacity})`);
     ctx.fillStyle = body;
     ctx.fill(wall);
     ctx.fillStyle = cell.turnLight;
@@ -239,8 +254,8 @@ export class SpectrumSlope {
       const joint = cell.joint;
       const radius = Math.max(2, (outer - inner) * (.44 + .34 * light));
       const pool = ctx.createRadialGradient(joint.screenX, joint.ground, 0, joint.screenX, joint.ground, radius);
-      pool.addColorStop(0, `rgb(95 248 231 / ${glass * (.47 + .40 * light)})`);
-      pool.addColorStop(.28, `rgb(51 190 216 / ${glass * (.18 + .19 * light)})`);
+      pool.addColorStop(0, `hsl(${173 + hueShift * .65} 92% 70% / ${glass * (.47 + .40 * light)})`);
+      pool.addColorStop(.28, `hsl(${190 + hueShift * .65} 71% 53% / ${glass * (.18 + .19 * light)})`);
       pool.addColorStop(1, "rgb(74 153 240 / 0)");
       ctx.fillStyle = pool;
       ctx.fill(wall);
@@ -259,9 +274,9 @@ export class SpectrumSlope {
     const cap = closedPath(rim);
     const sky = ctx.createLinearGradient(inner, crest, Math.max(inner + 1, outer), capEnd);
     const brightness = 27 + glass * 15 + shade * 5 + light * 13;
-    sky.addColorStop(0, `hsl(${hue + 15 - 60 * cool} 85% ${brightness + 18}% / .97)`);
-    sky.addColorStop(.46, `hsl(${hue + 2} 70% ${brightness + 2}% / .92)`);
-    sky.addColorStop(1, `hsl(${hue - 32} 57% ${brightness - 7}% / .86)`);
+    sky.addColorStop(0, `hsl(${hue + 15 - 60 * cool} 85% ${brightness + 18}% / ${.97 * opacity})`);
+    sky.addColorStop(.46, `hsl(${hue + 2} 70% ${brightness + 2}% / ${.92 * opacity})`);
+    sky.addColorStop(1, `hsl(${hue - 32} 57% ${brightness - 7}% / ${.86 * opacity})`);
     ctx.fillStyle = sky;
     ctx.fill(cap);
 
@@ -274,9 +289,9 @@ export class SpectrumSlope {
     }
     bevelFace.closePath();
     const reflection = ctx.createLinearGradient(inner, 0, Math.max(inner + 1, outer), 0);
-    const glint = cool > .32 ? "159 255 244" : "255 201 213";
-    reflection.addColorStop(0, `rgb(${glint} / ${glass * (.78 + light * .21)})`);
-    reflection.addColorStop(.43, `rgb(${glint} / ${glass * (.40 + light * .30)})`);
+    const glint = (cool > .32 ? 173 : 347) + hueShift;
+    reflection.addColorStop(0, `hsl(${glint} 90% 87% / ${glass * (.78 + light * .21)})`);
+    reflection.addColorStop(.43, `hsl(${glint} 90% 87% / ${glass * (.40 + light * .30)})`);
     reflection.addColorStop(1, `rgb(147 170 255 / ${glass * (.17 + light * .22)})`);
     ctx.fillStyle = reflection;
     ctx.fill(bevelFace);
@@ -295,7 +310,7 @@ export class SpectrumSlope {
     const { ctx, layer, width, extent, top } = this;
     const height = this.bottom - top;
     const ratio = Math.min(1.6, window.devicePixelRatio || 1);
-    const w = Math.min(780, Math.max(1, Math.ceil(extent * ratio)));
+    const w = Math.min(1080, Math.max(1, Math.ceil(extent * ratio)));
     const h = Math.min(720, Math.max(1, Math.ceil(height * ratio)));
     if (w !== layer.width) layer.width = w;
     if (h !== layer.height) layer.height = h;
@@ -307,9 +322,7 @@ export class SpectrumSlope {
     edge.addColorStop(0, "transparent");
     edge.addColorStop(.036, "rgba(255,255,255,.75)");
     edge.addColorStop(COLUMN_START, "rgba(255,255,255,.83)");
-    edge.addColorStop(.46, "rgba(255,255,255,.74)");
-    edge.addColorStop(.54, "rgba(255,255,255,.32)");
-    edge.addColorStop(COLUMN_END, "transparent");
+    edge.addColorStop(1, "rgba(255,255,255,.83)");
     ctx.globalCompositeOperation = "destination-in";
     ctx.fillStyle = edge;
     ctx.fillRect(0, top, extent, height);
